@@ -34,7 +34,6 @@
   },
   "calendarNoHighlightedTasks": "No one-off or rare tasks scheduled",
   "calendarExpandTimeline": "Expand timeline",
-  "calendarCollapseTimeline": "Show month",
   "tasksForDate": "Tasks for {date}",
   "@tasksForDate": {
     "description": "Header showing tasks for a given date in calendar",

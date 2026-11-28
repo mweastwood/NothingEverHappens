@@ -67,6 +67,7 @@ class CalendarDayTimelineViewState
   int _visibleDays = 1;
   double _viewportFraction = 0.85;
   bool _hasScrolledInitially = false;
+  int? _programmaticPageTarget;
 
   static int dayToIndex(CivilDay day) {
     return day.toUtcDateTime().difference(_anchorDate).inDays;
@@ -259,15 +260,35 @@ class CalendarDayTimelineViewState
 
   void _goToDayIndex(int index) {
     if (_pageController != null && _pageController!.hasClients) {
-      _pageController!.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOutCubic,
-      );
+      if ((index - _currentPageIndex).abs() > _visibleDays * 2) {
+        _programmaticPageTarget = null;
+        setState(() {
+          _currentPageIndex = index;
+        });
+        _pageController!.jumpToPage(index);
+        if (_headerController != null && _headerController!.hasClients) {
+          _headerController!.jumpToPage(index);
+        }
+        widget.onDayChanged?.call(indexToDay(index));
+        return;
+      }
+      _programmaticPageTarget = index;
+      _pageController!
+          .animateToPage(
+            index,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOutCubic,
+          )
+          .whenComplete(() {
+            if (_programmaticPageTarget == index) {
+              _programmaticPageTarget = null;
+            }
+          });
     } else {
       setState(() {
         _currentPageIndex = index;
       });
+      widget.onDayChanged?.call(indexToDay(index));
     }
   }
 
@@ -290,9 +311,12 @@ class CalendarDayTimelineViewState
       locale,
     ).format(currentDay.toDateTime());
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _initialScrollToRelevantTime();
-    });
+    if (!_hasScrolledInitially) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _initialScrollToRelevantTime();
+      });
+    }
 
     Widget buildBody() {
       return Column(
@@ -307,40 +331,50 @@ class CalendarDayTimelineViewState
           _buildPinnedDayHeaders(theme, locale),
           const Divider(height: 1, thickness: 0.5),
 
-          // Vertical Scrollable 24-Hour Timeline
+          // Vertical Scrollable 24-Hour Timeline (1h == 60px fixed slot scale)
           Expanded(
-            child: SingleChildScrollView(
-              controller: _verticalScrollController,
-              child: SizedBox(
-                height: 24 * _hourHeight,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Left Hour Gutter
-                    _buildHourGutter(theme, locale),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: SingleChildScrollView(
+                controller: _verticalScrollController,
+                child: SizedBox(
+                  height: 24 * _hourHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Left Hour Gutter
+                      _buildHourGutter(theme, locale),
 
-                    // Horizontal Day Pages
-                    Expanded(
-                      child: PageView.builder(
-                        key: const Key('calendar_day_timeline_pageview'),
-                        controller: _pageController,
-                        onPageChanged: (pageIndex) {
-                          if (pageIndex == _currentPageIndex) return;
-                          setState(() {
-                            _currentPageIndex = pageIndex;
-                          });
-                          widget.onDayChanged?.call(indexToDay(pageIndex));
-                        },
-                        itemBuilder: (context, dayIndex) {
-                          final day = indexToDay(dayIndex);
-                          final isToday = day == widget.today;
-                          final tasks = _getTasksForDay(day);
+                      // Horizontal Day Pages
+                      Expanded(
+                        child: PageView.builder(
+                          key: const Key('calendar_day_timeline_pageview'),
+                          controller: _pageController,
+                          onPageChanged: (pageIndex) {
+                            if (_programmaticPageTarget != null &&
+                                pageIndex != _programmaticPageTarget) {
+                              return;
+                            }
+                            if (_programmaticPageTarget == pageIndex) {
+                              _programmaticPageTarget = null;
+                            }
+                            if (pageIndex == _currentPageIndex) return;
+                            setState(() {
+                              _currentPageIndex = pageIndex;
+                            });
+                            widget.onDayChanged?.call(indexToDay(pageIndex));
+                          },
+                          itemBuilder: (context, dayIndex) {
+                            final day = indexToDay(dayIndex);
+                            final isToday = day == widget.today;
+                            final tasks = _getTasksForDay(day);
 
-                          return _buildDayColumn(theme, day, isToday, tasks);
-                        },
+                            return _buildDayColumn(theme, day, isToday, tasks);
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -498,37 +532,40 @@ class CalendarDayTimelineViewState
                                 width: 0.5,
                               ),
                       ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            weekdayStr.toUpperCase(),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isToday
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '${day.day}',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: isToday
-                                      ? FontWeight.bold
-                                      : FontWeight.w600,
-                                  color: isToday
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurface,
-                                ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              weekdayStr.toUpperCase(),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: isToday
+                                    ? theme.colorScheme.primary
+                                    : theme.colorScheme.onSurfaceVariant,
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${day.day}',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: isToday
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: isToday
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

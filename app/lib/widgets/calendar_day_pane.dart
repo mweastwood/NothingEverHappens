@@ -16,6 +16,14 @@ import 'calendar_day_timeline_view.dart';
 import 'calendar_month_card.dart';
 import 'calendar_task_details_sheet.dart';
 
+final Map<String, DateFormat> _dayHeaderDateFormatCache = {};
+
+String _formatDayPaneHeaderDate(String locale, DateTime date) {
+  return _dayHeaderDateFormatCache
+      .putIfAbsent(locale, () => DateFormat.MMMEd(locale))
+      .format(date);
+}
+
 /// Active display mode inside the split calendar day pane.
 enum CalendarDayPaneMode { agenda, timeline }
 
@@ -36,7 +44,9 @@ class CalendarDayPane extends ConsumerStatefulWidget {
   final Map<String, TaskLabel> labelsMap;
   final UserSettings? userSettings;
   final CalendarMonthTaskCache? monthTaskCache;
+  final double peakMonthHours;
   final CalendarDayPaneMode mode;
+  final bool suppressEmbeddedTimeline;
   final ValueChanged<CalendarDayPaneMode> onModeChanged;
   final ValueChanged<CivilDay> onDayChanged;
   final VoidCallback? onExpandTimeline;
@@ -52,7 +62,9 @@ class CalendarDayPane extends ConsumerStatefulWidget {
     required this.labelsMap,
     required this.userSettings,
     required this.monthTaskCache,
+    this.peakMonthHours = 0.0,
     required this.mode,
+    this.suppressEmbeddedTimeline = false,
     required this.onModeChanged,
     required this.onDayChanged,
     this.onExpandTimeline,
@@ -98,23 +110,37 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
     if (rule == null || rule is OneOffSchedule) {
       return l10n.oneOffLabel;
     }
+    final policy = rule.schedulingPolicy;
+    if (policy is CompletionRelativePolicy) {
+      final days = policy.interval.inDays;
+      if (policy.interval <= const Duration(days: 1)) {
+        return l10n.dailyLabel;
+      }
+      if (policy.interval.inHours % (24 * 7) == 0 && days >= 7) {
+        final weeks = days ~/ 7;
+        return weeks == 1 ? l10n.weeklyLabel : l10n.everyNWeeks(weeks);
+      }
+      return l10n.everyNDays(days > 0 ? days : 1);
+    }
     if (rule is YearlySchedule) {
-      return l10n.yearlyLabel;
+      return rule.interval > 1
+          ? l10n.everyNYears(rule.interval)
+          : l10n.yearlyLabel;
     }
     if (rule is MonthlySchedule) {
-      return l10n.monthlyLabel;
+      return rule.interval > 1
+          ? l10n.everyNMonths(rule.interval)
+          : l10n.monthlyLabel;
     }
     if (rule is WeeklySchedule) {
-      if (rule.interval > 1) {
-        return l10n.everyNWeeks(rule.interval);
-      }
-      return l10n.weeklyLabel;
+      return rule.interval > 1
+          ? l10n.everyNWeeks(rule.interval)
+          : l10n.weeklyLabel;
     }
     if (rule is DailySchedule) {
-      if (rule.interval > 1) {
-        return l10n.everyNDays(rule.interval);
-      }
-      return l10n.dailyLabel;
+      return rule.interval > 1
+          ? l10n.everyNDays(rule.interval)
+          : l10n.dailyLabel;
     }
     return l10n.oneOffLabel;
   }
@@ -129,6 +155,14 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
       return LabelPalette.getColor(colorKey, context);
     }
     return getPriorityColor(theme.colorScheme, task.priority);
+  }
+
+  void _openAddTaskScreen(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const CreateTaskScreen(defaultToRepeating: false),
+      ),
+    );
   }
 
   @override
@@ -149,108 +183,172 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
       isPastDay: isPast,
     );
 
-    final formattedDate = DateFormat.MMMEd(
+    final formattedDate = _formatDayPaneHeaderDate(
       locale,
-    ).format(widget.selectedDay.toDateTime());
+      widget.selectedDay.toDateTime(),
+    );
     final capFormatted = CalendarDayWorkload.formatHoursCompact(
       (workload.effectiveCapacityHours * 60).round(),
     );
+    final scaleCapacityHours = widget.peakMonthHours > capacityHours
+        ? widget.peakMonthHours
+        : capacityHours;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Sticky Day Header with inline Agenda | Timeline toggle
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
+        // Sticky Day Header with adaptive single-row / two-row layout
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScaled =
+                MediaQuery.textScalerOf(context).scale(14.0) > 16.5;
+            final toggleTextLength =
+                context.l10n.calendarAgendaView.length +
+                context.l10n.calendarTimelineView.length;
+            final wideToggle = toggleTextLength > 18;
+            final singleRowThreshold =
+                (widget.mode == CalendarDayPaneMode.timeline ? 410.0 : 370.0) +
+                (wideToggle ? 44.0 : 0.0);
+            final useStackedHeader =
+                textScaled || constraints.maxWidth < singleRowThreshold;
+
+            final dateAndTodayRow = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    formattedDate,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (isToday) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      context.l10n.calendarJumpToToday,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+
+            final capacityText = Text(
+              workload.isEmpty
+                  ? context.l10n.calendarNoTasks
+                  : '${CalendarDayWorkload.formatHoursCompact(workload.totalMinutes)} / $capFormatted',
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: workload.isOverCapacity && !workload.allCompleted
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            );
+
+            final expandButton =
+                (widget.mode == CalendarDayPaneMode.timeline &&
+                    widget.onExpandTimeline != null)
+                ? IconButton(
+                    key: const Key('calendar_expand_timeline_button'),
+                    icon: const Icon(Icons.open_in_full, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: context.l10n.calendarExpandTimeline,
+                    onPressed: widget.onExpandTimeline,
+                  )
+                : null;
+
+            final addButton = IconButton(
+              key: const Key('calendar_pane_add_task_button'),
+              icon: const Icon(Icons.add_task, size: 20),
+              visualDensity: VisualDensity.compact,
+              tooltip: context.l10n.addTaskTooltip,
+              onPressed: () => _openAddTaskScreen(context),
+            );
+
+            if (useStackedHeader) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Row(
                       children: [
-                        Flexible(
-                          child: Text(
-                            formattedDate,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        if (isToday) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              context.l10n.calendarJumpToToday,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
+                        Expanded(child: dateAndTodayRow),
+                        ?expandButton,
+                        addButton,
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      workload.isEmpty
-                          ? context.l10n.calendarNoTasks
-                          : '${CalendarDayWorkload.formatHoursCompact(workload.totalMinutes)} / $capFormatted',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: workload.isOverCapacity && !workload.allCompleted
-                            ? theme.colorScheme.error
-                            : theme.colorScheme.onSurfaceVariant,
-                      ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(child: capacityText),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 0,
+                          child: _buildModeToggle(context, theme),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              _buildModeToggle(context, theme),
-              if (widget.mode == CalendarDayPaneMode.timeline &&
-                  widget.onExpandTimeline != null)
-                IconButton(
-                  key: const Key('calendar_expand_timeline_button'),
-                  icon: const Icon(Icons.open_in_full, size: 18),
-                  visualDensity: VisualDensity.compact,
-                  tooltip: context.l10n.calendarExpandTimeline,
-                  onPressed: widget.onExpandTimeline,
-                ),
-              IconButton(
-                key: const Key('calendar_pane_add_task_button'),
-                icon: const Icon(Icons.add_task, size: 20),
-                visualDensity: VisualDensity.compact,
-                tooltip: context.l10n.addTaskTooltip,
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const CreateTaskScreen(defaultToRepeating: false),
+              );
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        dateAndTodayRow,
+                        const SizedBox(height: 2),
+                        capacityText,
+                      ],
                     ),
-                  );
-                },
+                  ),
+                  const SizedBox(width: 6),
+                  _buildModeToggle(context, theme),
+                  ?expandButton,
+                  addButton,
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
         const Divider(height: 1, thickness: 0.5),
         // Mode Content: Agenda or Embedded Timeline
         Expanded(
           child: widget.mode == CalendarDayPaneMode.agenda
-              ? _buildAgendaBody(context, theme, workload)
+              ? _buildAgendaBody(
+                  context,
+                  theme,
+                  workload,
+                  capacityHours: capacityHours,
+                  scaleCapacityHours: scaleCapacityHours,
+                  isPastDay: isPast,
+                )
+              : widget.suppressEmbeddedTimeline
+              ? const SizedBox.shrink()
               : CalendarDayTimelineView(
                   initialDay: widget.selectedDay,
                   onBackToMonth: () =>
@@ -303,8 +401,11 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
   Widget _buildAgendaBody(
     BuildContext context,
     ThemeData theme,
-    CalendarDayWorkload workload,
-  ) {
+    CalendarDayWorkload workload, {
+    required double capacityHours,
+    required double scaleCapacityHours,
+    required bool isPastDay,
+  }) {
     if (workload.isEmpty) {
       return Center(
         child: Padding(
@@ -318,6 +419,15 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
         ),
       );
     }
+
+    final routineWorkload = workload.hasRoutineTasks
+        ? CalendarDayWorkload.fromTasks(
+            workload.routineTasks,
+            capacityHours: capacityHours,
+            labelsMap: widget.labelsMap,
+            isPastDay: isPastDay,
+          )
+        : null;
 
     return ListView(
       key: const Key('calendar_agenda_list'),
@@ -364,67 +474,80 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
           ),
         ],
 
-        // Collapsible Routine & Weekly summary row
-        if (workload.hasRoutineTasks) ...[
-          InkWell(
-            key: const Key('calendar_routine_toggle'),
-            onTap: () => setState(() => _routinesExpanded = !_routinesExpanded),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.45,
+        // Collapsible Routine & Weekly summary row (routine-only workload bar)
+        if (routineWorkload != null) ...[
+          Semantics(
+            button: true,
+            expanded: _routinesExpanded,
+            child: InkWell(
+              key: const Key('calendar_routine_toggle'),
+              onTap: () =>
+                  setState(() => _routinesExpanded = !_routinesExpanded),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(
                     alpha: 0.45,
                   ),
-                  width: 0.5,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.45,
+                    ),
+                    width: 0.5,
+                  ),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.event_repeat,
-                        size: 16,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.l10n.calendarRoutineSectionCount(
-                            workload.routineTasks.length,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.event_repeat,
+                          size: 16,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.l10n.calendarRoutineSectionCount(
+                              workload.routineTasks.length,
+                            ),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          style: theme.textTheme.bodyMedium?.copyWith(
+                        ),
+                        Text(
+                          workload.formattedRoutineHours,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      Text(
-                        workload.formattedRoutineHours,
-                        style: theme.textTheme.labelMedium?.copyWith(
+                        const SizedBox(width: 4),
+                        Icon(
+                          _routinesExpanded
+                              ? Icons.expand_less
+                              : Icons.expand_more,
+                          size: 18,
                           color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        _routinesExpanded
-                            ? Icons.expand_less
-                            : Icons.expand_more,
-                        size: 18,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  CalendarLabelCapacityBar(workload: workload, height: 3.5),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    CalendarLabelCapacityBar(
+                      key: const Key('calendar_routine_capacity_bar'),
+                      workload: routineWorkload,
+                      scaleCapacityHours: scaleCapacityHours,
+                      height: 3.5,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -483,6 +606,9 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
               if (task.isInstance)
                 IconButton(
                   key: Key('agenda_task_toggle_${task.id}'),
+                  tooltip: task.isCompleted
+                      ? context.l10n.markAsIncomplete
+                      : context.l10n.markAsCompleted,
                   icon: Icon(
                     task.isCompleted
                         ? Icons.check_circle
@@ -570,23 +696,27 @@ class _ModePillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? theme.colorScheme.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: selected
-                ? theme.colorScheme.onPrimary
-                : theme.colorScheme.onSurfaceVariant,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
+          decoration: BoxDecoration(
+            color: selected ? theme.colorScheme.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: selected
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),

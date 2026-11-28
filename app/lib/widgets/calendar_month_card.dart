@@ -35,11 +35,11 @@ void clearCalendarMonthCardCaches() {
   _weekdayHeadersCache.clear();
 }
 
-DateFormat _getMonthFormatter(String locale) {
-  return _monthDateFormatCache.putIfAbsent(
-    locale,
-    () => DateFormat.yMMMM(locale),
-  );
+/// Formats a localized month + year title (e.g. `March 2026`) using a per-locale cache.
+String formatCalendarMonthYear(String locale, DateTime monthDate) {
+  return _monthDateFormatCache
+      .putIfAbsent(locale, () => DateFormat.yMMMM(locale))
+      .format(monthDate);
 }
 
 /// Computes localized weekday header initials based on [firstDayOfWeek].
@@ -106,7 +106,11 @@ class CalendarMonthCard extends StatelessWidget {
     this.userSettings,
   });
 
-  double _computePeakMonthHours() {
+  /// Computes the maximum planned hours on any single day in [monthDate].
+  static double computePeakMonthHours(
+    DateTime monthDate,
+    Map<CivilDay, List<CalendarDayTask>> dayTaskMap,
+  ) {
     double peakHours = 0.0;
     for (final entry in dayTaskMap.entries) {
       if (entry.key.year != monthDate.year ||
@@ -129,7 +133,7 @@ class CalendarMonthCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final locale = Localizations.localeOf(context).toString();
-    final monthTitle = _getMonthFormatter(locale).format(monthDate);
+    final monthTitle = formatCalendarMonthYear(locale, monthDate);
     final weekdayHeaders = getWeekdayHeaders(
       locale,
       firstDayOfWeek: firstDayOfWeek,
@@ -147,149 +151,151 @@ class CalendarMonthCard extends StatelessWidget {
 
     final isCurrentMonth =
         monthDate.year == today.year && monthDate.month == today.month;
-    final peakMonthHours = _computePeakMonthHours();
+    final peakMonthHours = computePeakMonthHours(monthDate, dayTaskMap);
 
-    return RepaintBoundary(
-      child: Container(
-        key: Key('month_card_${monthDate.year}_${monthDate.month}'),
-        padding: const EdgeInsets.symmetric(vertical: 4.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showMonthHeader)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        monthTitle,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: isCurrentMonth
-                              ? theme.colorScheme.primary
-                              : null,
-                        ),
-                      ),
-                    ),
-                    if (isCurrentMonth)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: RepaintBoundary(
+        child: Container(
+          key: Key('month_card_${monthDate.year}_${monthDate.month}'),
+          padding: const EdgeInsets.symmetric(vertical: 4.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showMonthHeader)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
                         child: Text(
-                          context.l10n.calendarCurrentMonth,
-                          style: TextStyle(
-                            fontSize: 10,
+                          monthTitle,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onPrimaryContainer,
+                            color: isCurrentMonth
+                                ? theme.colorScheme.primary
+                                : null,
                           ),
                         ),
                       ),
-                  ],
-                ),
-              ),
-            // Weekday Headers
-            Row(
-              children: [
-                for (final dayLabel in weekdayHeaders)
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        dayLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.7,
+                      if (isCurrentMonth)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
                           ),
-                          fontWeight: FontWeight.bold,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            context.l10n.calendarCurrentMonth,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Divider(height: 1, thickness: 0.5),
-            const SizedBox(height: 2),
-            // Calendar Day Grid
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final cellWidth = constraints.maxWidth / 7;
-                final cellHeight = isWide ? wideCellHeight : narrowCellHeight;
-                final bool compact = cellWidth < 40;
-
-                final bool hasTodayInMonth =
-                    isCurrentMonth &&
-                    today.day >= 1 &&
-                    today.day <= daysInMonth;
-                final int todaySlotIndex = leadingEmptyCount + today.day - 1;
-                final int todayRow = todaySlotIndex ~/ 7;
-                final int todayCol = todaySlotIndex % 7;
-
-                final dayGridColumn = Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (int r = 0; r < rowCount; r++) ...[
-                      SizedBox(
-                        height: cellHeight,
-                        child: Row(
-                          children: [
-                            for (int c = 0; c < 7; c++) ...[
-                              Expanded(
-                                child: CalendarDayCellSlot(
-                                  row: r,
-                                  col: c,
-                                  leadingEmptyCount: leadingEmptyCount,
-                                  daysInMonth: daysInMonth,
-                                  monthDate: monthDate,
-                                  dayTaskMap: dayTaskMap,
-                                  today: today,
-                                  selectedDay: selectedDay,
-                                  compact: compact,
-                                  peakMonthHours: peakMonthHours,
-                                  onDayTap: onDayTap,
-                                  labelsMap: labelsMap,
-                                  userSettings: userSettings,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
                     ],
-                  ],
-                );
-
-                if (!hasTodayInMonth) {
-                  return dayGridColumn;
-                }
-
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left: todayCol * cellWidth,
-                      top: todayRow * cellHeight,
-                      width: cellWidth,
-                      height: cellHeight,
-                      child: const IgnorePointer(
-                        child: CalendarTodayBlobBackground(),
+                  ),
+                ),
+              // Weekday Headers
+              Row(
+                children: [
+                  for (final dayLabel in weekdayHeaders)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          dayLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: 0.7),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
-                    RepaintBoundary(child: dayGridColumn),
-                  ],
-                );
-              },
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Divider(height: 1, thickness: 0.5),
+              const SizedBox(height: 2),
+              // Calendar Day Grid
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cellWidth = constraints.maxWidth / 7;
+                  final cellHeight = isWide ? wideCellHeight : narrowCellHeight;
+                  final bool compact = cellWidth < 40;
+
+                  final bool hasTodayInMonth =
+                      isCurrentMonth &&
+                      today.day >= 1 &&
+                      today.day <= daysInMonth;
+                  final int todaySlotIndex = leadingEmptyCount + today.day - 1;
+                  final int todayRow = todaySlotIndex ~/ 7;
+                  final int todayCol = todaySlotIndex % 7;
+
+                  final dayGridColumn = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int r = 0; r < rowCount; r++) ...[
+                        SizedBox(
+                          height: cellHeight,
+                          child: Row(
+                            children: [
+                              for (int c = 0; c < 7; c++) ...[
+                                Expanded(
+                                  child: CalendarDayCellSlot(
+                                    row: r,
+                                    col: c,
+                                    leadingEmptyCount: leadingEmptyCount,
+                                    daysInMonth: daysInMonth,
+                                    monthDate: monthDate,
+                                    dayTaskMap: dayTaskMap,
+                                    today: today,
+                                    selectedDay: selectedDay,
+                                    compact: compact,
+                                    peakMonthHours: peakMonthHours,
+                                    onDayTap: onDayTap,
+                                    labelsMap: labelsMap,
+                                    userSettings: userSettings,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+
+                  if (!hasTodayInMonth) {
+                    return dayGridColumn;
+                  }
+
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: todayCol * cellWidth,
+                        top: todayRow * cellHeight,
+                        width: cellWidth,
+                        height: cellHeight,
+                        child: const IgnorePointer(
+                          child: CalendarTodayBlobBackground(),
+                        ),
+                      ),
+                      RepaintBoundary(child: dayGridColumn),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -417,33 +423,38 @@ class CalendarDayCellSlot extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Row 1: Day number (with subtle completed check when all done)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$dayNum',
-                    style: TextStyle(
-                      fontSize: compact ? 10.5 : 12.0,
-                      height: 1.1,
-                      fontWeight:
-                          (isToday ||
-                              isSelected ||
-                              workload.hasHighlightedTasks)
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: dayNumberColor,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$dayNum',
+                      style: TextStyle(
+                        fontSize: compact ? 10.5 : 12.0,
+                        height: 1.1,
+                        fontWeight:
+                            (isToday ||
+                                isSelected ||
+                                workload.hasHighlightedTasks)
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: dayNumberColor,
+                      ),
                     ),
-                  ),
-                  if (workload.allCompleted) ...[
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.check_circle,
-                      size: compact ? 8.5 : 9.5,
-                      color: theme.colorScheme.primary.withValues(alpha: 0.75),
-                    ),
+                    if (workload.allCompleted) ...[
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.check_circle,
+                        size: compact ? 8.5 : 9.5,
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.75,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
               // Row 2: Label dots for one-off / rarer-than-weekly tasks only
               CalendarHighlightedDotsRow(
@@ -950,8 +961,9 @@ class CalendarLabelCapacityBar extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     barContent,
-                    Positioned(
-                      left: (constraints.maxWidth * capFraction) - 0.75,
+                    Positioned.directional(
+                      textDirection: Directionality.of(context),
+                      start: (constraints.maxWidth * capFraction) - 0.75,
                       top: 0,
                       bottom: 0,
                       width: 1.5,

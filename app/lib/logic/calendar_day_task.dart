@@ -61,6 +61,9 @@ class CalendarDayTask {
       for (final rule in sched.schedules) {
         if (rule.id == ruleId) return rule;
       }
+      // On a multi-rule schedule, an unmatched ruleId means the original rule
+      // was removed; avoid misattributing the instance to an unrelated rule.
+      return sched.schedules.length == 1 ? sched.schedules.first : null;
     }
     return sched.schedules.first;
   }
@@ -84,7 +87,7 @@ class CalendarDayTask {
     if (rule == null || rule is OneOffSchedule) return false;
     final policy = rule.schedulingPolicy;
     if (policy is CompletionRelativePolicy) {
-      return policy.interval.inDays <= 7;
+      return policy.interval <= const Duration(days: 7);
     }
     if (rule is DailySchedule) {
       return rule.interval <= 7;

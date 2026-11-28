@@ -947,5 +947,106 @@ void main() {
         expect(workload.highlightedDotColorKeys, equals(['rose']));
       },
     );
+
+    test(
+      'treats CompletionRelativePolicy strictly over 7 days as highlighted and avoids misattributing deleted ruleId on multi-rule schedules',
+      () {
+        const start = CivilDay(year: 2026, month: 3, day: 1);
+        const startTime = RelativeTime(dayOffset: 0, hour: 9, minute: 0);
+        const dueTime = RelativeTime(dayOffset: 0, hour: 10, minute: 0);
+
+        final exactly7Days = CalendarDayTask(
+          id: 'cr-7d',
+          title: 'Weekly CR',
+          priority: TaskPriority.medium,
+          isInstance: true,
+          matchingRule: DailySchedule(
+            id: 'r-7d',
+            scheduleId: 's-7d',
+            startDate: start,
+            interval: 7,
+            startRelativeTime: startTime,
+            dueRelativeTime: dueTime,
+            schedulingPolicy: const CompletionRelativePolicy(
+              interval: Duration(days: 7),
+              targetHour: 9,
+              targetMinute: 0,
+            ),
+          ),
+        );
+        expect(exactly7Days.isRoutine, isTrue);
+
+        final sevenDaysAndOneHour = CalendarDayTask(
+          id: 'cr-7d1h',
+          title: 'Over 7d CR',
+          priority: TaskPriority.medium,
+          isInstance: true,
+          matchingRule: DailySchedule(
+            id: 'r-7d1h',
+            scheduleId: 's-7d1h',
+            startDate: start,
+            interval: 7,
+            startRelativeTime: startTime,
+            dueRelativeTime: dueTime,
+            schedulingPolicy: const CompletionRelativePolicy(
+              interval: Duration(days: 7, hours: 1),
+              targetHour: 9,
+              targetMinute: 0,
+            ),
+          ),
+        );
+        expect(sevenDaysAndOneHour.isRoutine, isFalse);
+        expect(sevenDaysAndOneHour.isHighlighted, isTrue);
+
+        // Multi-rule schedule where an instance references a deleted ruleId
+        final multiRuleSchedule = TaskSchedule(
+          id: 'S-multi',
+          title: 'Mixed Schedule',
+          description: '',
+          priority: TaskPriority.medium,
+          schedules: [
+            DailySchedule(
+              id: 'R-daily-live',
+              scheduleId: 'S-multi',
+              startDate: start,
+              interval: 1,
+              startRelativeTime: startTime,
+              dueRelativeTime: dueTime,
+            ),
+            MonthlySchedule(
+              id: 'R-monthly-live',
+              scheduleId: 'S-multi',
+              startDate: start,
+              interval: 1,
+              dayOfMonth: 15,
+              startRelativeTime: startTime,
+              dueRelativeTime: dueTime,
+            ),
+          ],
+        );
+        final orphanedRuleInstance = TaskInstance(
+          id: 'I-orphaned-rule',
+          scheduleId: 'S-multi',
+          ruleId: 'R-deleted-one-off',
+          title: 'Mixed Schedule',
+          description: '',
+          priority: TaskPriority.medium,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 5),
+          startRelativeTime: startTime,
+          dueRelativeTime: dueTime,
+          status: TaskStatus.completed,
+        );
+        final orphanedTask = CalendarDayTask(
+          id: orphanedRuleInstance.id,
+          title: orphanedRuleInstance.title,
+          priority: orphanedRuleInstance.priority,
+          isInstance: true,
+          instance: orphanedRuleInstance,
+          schedule: multiRuleSchedule,
+        );
+        expect(orphanedTask.effectiveRule, isNull);
+        expect(orphanedTask.isHighlighted, isTrue);
+      },
+    );
   });
 }

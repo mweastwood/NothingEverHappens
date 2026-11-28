@@ -25,7 +25,6 @@
   "calendarRoutineSectionCount": "{count, plural, =1{Rutina y semanales (1)} other{Rutina y semanales ({count})}}",
   "calendarNoHighlightedTasks": "No hay tareas únicas ni poco frecuentes",
   "calendarExpandTimeline": "Expandir línea de tiempo",
-  "calendarCollapseTimeline": "Mostrar mes",
   "tasksForDate": "Tareas para {date}",
   "taskCount": "{count, plural, =1{1 tarea} other{{count} tareas}}",
   "moreTasksCount": "+{count} más",

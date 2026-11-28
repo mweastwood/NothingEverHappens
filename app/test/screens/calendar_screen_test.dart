@@ -382,35 +382,81 @@ void main() {
 
     expect(find.text('March 2026'), findsOneWidget);
 
-    // Navigate to April 2026
-    await tester.tap(find.byKey(const Key('calendar_next_month_button')));
-    await tester.pumpAndSettle();
-    expect(find.text('April 2026'), findsOneWidget);
-    expect(find.byKey(const Key('month_card_2026_4')), findsOneWidget);
+    // Navigate multiple months ahead: March -> April -> May -> June
+    for (int i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('June 2026'), findsOneWidget);
+    expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
 
-    // Tap Today to jump back to March 2026
+    // Tap Today to jump cleanly back across multiple months to March 8, 2026
     await tester.tap(find.byKey(const Key('calendar_jump_to_today_button')));
     await tester.pumpAndSettle();
 
     expect(find.text('March 2026'), findsOneWidget);
     expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+    final marchCard = tester.widget<CalendarMonthCard>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is CalendarMonthCard &&
+            w.monthDate.year == 2026 &&
+            w.monthDate.month == 3,
+      ),
+    );
+    expect(
+      marchCard.selectedDay,
+      equals(const CivilDay(year: 2026, month: 3, day: 8)),
+    );
   });
 
   testWidgets(
-    'calendar month pager has PageStorageKey and directly renders current month',
+    'calendar month pager directly renders current month and stays synced across tab unmount/remount',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      await tester.pumpWidget(createTestWidget());
-      await tester.pump();
+      final bucket = PageStorageBucket();
+      final showCalendar = ValueNotifier<bool>(true);
+      addTearDown(showCalendar.dispose);
 
-      expect(
-        find.byKey(const PageStorageKey<String>('calendar_month_pager')),
-        findsOneWidget,
+      await tester.pumpWidget(
+        PageStorage(
+          bucket: bucket,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: showCalendar,
+            builder: (context, visible, _) => visible
+                ? createTestWidget()
+                : buildTestableWidget(
+                    child: const Scaffold(body: Text('Other')),
+                  ),
+          ),
+        ),
       );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('calendar_month_pager')), findsOneWidget);
       expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+
+      // Navigate to May 2026
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('May 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_5')), findsOneWidget);
+
+      // Simulate switching away to another tab (unmounting CalendarScreen) and back
+      showCalendar.value = false;
+      await tester.pumpAndSettle();
+      showCalendar.value = true;
+      await tester.pumpAndSettle();
+
+      // Header, visible month grid, and selectedDay must all remain in sync on March 2026
+      expect(find.text('March 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_5')), findsNothing);
     },
   );
 
@@ -788,6 +834,296 @@ void main() {
       // Water the Houseplants was skipped on day 8; it must NOT be resurrected
       expect(find.text('Water the Houseplants'), findsNothing);
       expect(find.byKey(const Key('calendar_routine_toggle')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'agenda inline completion toggle works, routine card bar reflects routine-only workload, and routine expansion resets on day switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      // Day 12 has highlighted Dentist (30m) + projected Daily Water the Houseplants (30m)
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_12')));
+      await tester.pumpAndSettle();
+
+      // Routine summary bar should only contain routine minutes (30m), NOT the highlighted Dentist task
+      final routineBar = tester.widget<CalendarLabelCapacityBar>(
+        find.byKey(const Key('calendar_routine_capacity_bar')),
+      );
+      expect(routineBar.workload.tasks, hasLength(1));
+      expect(routineBar.workload.totalMinutes, equals(30));
+
+      // Toggle highlighted one-off instance inline from Agenda
+      await tester.tap(find.byKey(const Key('agenda_task_toggle_I-3')));
+      await tester.pumpAndSettle();
+      verify(mockTaskRepository.completeTaskInstance('I-3')).called(1);
+
+      // Expand routine drawer on Day 12
+      await tester.tap(find.byKey(const Key('calendar_routine_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Water the Houseplants'), findsOneWidget);
+
+      // Switch to Day 8 -> routine drawer resets to collapsed
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_8')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agenda_task_I-1')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'swiping embedded timeline across a month boundary updates month grid and header',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      // Select March 31 and switch to embedded Timeline
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_31')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('March 2026'), findsOneWidget);
+
+      // Swipe timeline left to cross into April 1, 2026
+      await tester.drag(
+        find.byKey(const Key('calendar_day_timeline_pageview')),
+        const Offset(-320, 0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('April 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_4')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'system back pop collapses expanded full-screen timeline without popping route',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('calendar_expand_timeline_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('calendar_back_to_month_button')),
+        findsOneWidget,
+      );
+
+      // Trigger PopScope back handler
+      final popScope = tester.widget<PopScope<dynamic>>(
+        find.descendant(
+          of: find.byType(CalendarScreen),
+          matching: find.byWidgetPredicate((w) => w is PopScope),
+        ),
+      );
+      expect(popScope.canPop, isFalse);
+      popScope.onPopInvokedWithResult?.call(false, null);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('calendar_back_to_month_button')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'agenda formats interval > 1 monthly/yearly and completion-relative recurrence tags accurately',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final quarterlyTask = TaskSchedule(
+        id: 'S-q',
+        title: 'Quarterly Review',
+        description: '',
+        priority: TaskPriority.high,
+        schedules: [
+          MonthlySchedule(
+            id: 'R-q',
+            scheduleId: 'S-q',
+            startDate: const CivilDay(year: 2026, month: 3, day: 8),
+            interval: 3,
+            dayOfMonth: 8,
+          ),
+        ],
+      );
+      final crBiweekly = TaskSchedule(
+        id: 'S-cr14',
+        title: 'Wash Bedding',
+        description: '',
+        priority: TaskPriority.medium,
+        schedules: [
+          DailySchedule(
+            id: 'R-cr14',
+            scheduleId: 'S-cr14',
+            startDate: const CivilDay(year: 2026, month: 3, day: 8),
+            interval: 1,
+            schedulingPolicy: const CompletionRelativePolicy(
+              interval: Duration(days: 14),
+              targetHour: 9,
+              targetMinute: 0,
+            ),
+          ),
+        ],
+      );
+
+      tasksSubject.add([quarterlyTask, crBiweekly]);
+      instancesSubject.add([
+        TaskInstance(
+          id: 'I-q',
+          scheduleId: 'S-q',
+          ruleId: 'R-q',
+          title: 'Quarterly Review',
+          description: '',
+          priority: TaskPriority.high,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 9,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 10,
+            minute: 0,
+          ),
+          status: TaskStatus.pending,
+        ),
+        TaskInstance(
+          id: 'I-cr14',
+          scheduleId: 'S-cr14',
+          ruleId: 'R-cr14',
+          title: 'Wash Bedding',
+          description: '',
+          priority: TaskPriority.medium,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 11,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 12,
+            minute: 0,
+          ),
+          status: TaskStatus.pending,
+        ),
+      ]);
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Every 3 months'), findsOneWidget);
+      expect(find.textContaining('Every 2 weeks'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'renders without RenderFlex overflow on narrow 320px, short landscape, Spanish Timeline, and 1.6x text scale',
+    (tester) async {
+      final scenarios =
+          <({Size size, Locale locale, double textScale, bool timeline})>[
+            (
+              size: const Size(320, 640),
+              locale: const Locale('en'),
+              textScale: 1.0,
+              timeline: true,
+            ),
+            (
+              size: const Size(500, 360),
+              locale: const Locale('en'),
+              textScale: 1.0,
+              timeline: false,
+            ),
+            (
+              size: const Size(360, 700),
+              locale: const Locale('es'),
+              textScale: 1.0,
+              timeline: true,
+            ),
+            (
+              size: const Size(400, 800),
+              locale: const Locale('en'),
+              textScale: 1.6,
+              timeline: true,
+            ),
+          ];
+
+      for (final s in scenarios) {
+        tester.view.physicalSize = s.size;
+        tester.view.devicePixelRatio = 1.0;
+
+        final firestore = FakeFirebaseFirestore();
+        final familyRepo = FamilyRepository(
+          firestore: firestore,
+          userId: 'user-1',
+          userEmail: 'user1@example.com',
+          userDisplayName: 'Alice',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authRepositoryProvider.overrideWithValue(mockAuthRepository),
+              authStateProvider.overrideWithValue(const AsyncData<User?>(null)),
+              taskRepositoryProvider.overrideWithValue(mockTaskRepository),
+              userSettingsRepositoryProvider.overrideWithValue(
+                mockUserSettingsRepository,
+              ),
+              userSettingsProvider.overrideWith(
+                (ref) => settingsSubject.stream,
+              ),
+              familyRepositoryProvider.overrideWithValue(familyRepo),
+              subscriptionServiceProvider.overrideWith(
+                (ref) => FakeSubscriptionService(ref, SubscriptionTier.family),
+              ),
+            ],
+            child: buildTestableWidget(
+              locale: s.locale,
+              child: MediaQuery(
+                data: MediaQueryData(
+                  size: s.size,
+                  textScaler: TextScaler.linear(s.textScale),
+                ),
+                child: const Scaffold(body: CalendarScreen()),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        if (s.timeline) {
+          await tester.tap(
+            find.byKey(const Key('calendar_mode_timeline_button')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        expect(tester.takeException(), isNull);
+      }
+      addTearDown(() => tester.view.resetPhysicalSize());
     },
   );
 }

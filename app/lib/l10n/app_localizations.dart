@@ -254,12 +254,6 @@ abstract class AppLocalizations {
   /// **'Expand timeline'**
   String get calendarExpandTimeline;
 
-  /// No description provided for @calendarCollapseTimeline.
-  ///
-  /// In en, this message translates to:
-  /// **'Show month'**
-  String get calendarCollapseTimeline;
-
   /// Header showing tasks for a given date in calendar
   ///
   /// In en, this message translates to:
