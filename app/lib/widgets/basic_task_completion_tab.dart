@@ -8,6 +8,7 @@ import '../logic/relative_time.dart';
 import '../logic/task_repository.dart';
 import '../logic/l10n_extension.dart';
 import '../logic/app_clock.dart';
+import 'markdown_styles.dart';
 import 'playground_fake_task_repository.dart';
 import 'task_widget.dart';
 
@@ -168,7 +169,10 @@ class _BasicTaskCompletionTabState extends State<BasicTaskCompletionTab> {
                 child: Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16.0),
-                    child: MarkdownBody(data: context.l10n.practiceHelpContent),
+                    child: MarkdownBody(
+                      data: context.l10n.practiceHelpContent,
+                      styleSheet: MarkdownStyles.fromTheme(theme),
+                    ),
                   ),
                 ),
               ),

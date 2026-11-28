@@ -16,6 +16,7 @@ import 'package:nothing_ever_happens/widgets/task_widget.dart';
 import 'package:nothing_ever_happens/logic/app_clock.dart';
 import 'package:nothing_ever_happens/logic/task_sync_service.dart';
 import 'package:nothing_ever_happens/l10n/app_localizations.dart';
+import 'package:nothing_ever_happens/logic/l10n_extension.dart';
 import '../test_helper.dart';
 
 class MockSubscriptionService extends StateNotifier<SubscriptionState>
@@ -469,7 +470,7 @@ void main() {
               ),
             ],
             child: MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: appLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               home: Scaffold(body: TaskWidget(instance: unsyncedInstance)),
             ),
@@ -523,7 +524,7 @@ void main() {
             taskSyncServiceProvider.overrideWithValue(fakeSyncService),
           ],
           child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: const Scaffold(body: UnsyncedBanner()),
           ),
@@ -563,7 +564,7 @@ void main() {
               taskSyncServiceProvider.overrideWithValue(FakeTaskSyncService()),
             ],
             child: MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: appLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               home: const Scaffold(body: UnsyncedDetailsSheet()),
             ),

@@ -1,9 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoLocalizations;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show GlobalCupertinoLocalizations;
-import 'package:flutter_localizations/flutter_localizations.dart'
-    show GlobalWidgetsLocalizations;
 import 'package:nothing_ever_happens/l10n/app_localizations.dart';
 import 'package:nothing_ever_happens/logic/l10n_extension.dart';
 
@@ -12,13 +9,8 @@ void main() {
     Widget buildTestWidget({Locale locale = const Locale('en')}) {
       return MaterialApp(
         locale: locale,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: const [Locale('en'), Locale('es')],
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: Builder(
             builder: (context) {
@@ -48,6 +40,14 @@ void main() {
                   Text(
                     context.l10n.onDaysOfWeek('Mon, Wed'),
                     key: const Key('on_days_text'),
+                  ),
+                  Text(
+                    MaterialLocalizations.of(context).cancelButtonLabel,
+                    key: const Key('material_cancel_text'),
+                  ),
+                  Text(
+                    CupertinoLocalizations.of(context).todayLabel,
+                    key: const Key('cupertino_today_text'),
                   ),
                 ],
               );
@@ -93,6 +93,18 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('on_days_text'))).data,
           'On: Mon, Wed',
         );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('material_cancel_text')))
+              .data,
+          'Cancel',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('cupertino_today_text')))
+              .data,
+          'Today',
+        );
       },
     );
 
@@ -131,6 +143,18 @@ void main() {
         expect(
           tester.widget<Text>(find.byKey(const Key('on_days_text'))).data,
           'En: Mon, Wed',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('material_cancel_text')))
+              .data,
+          'Cancelar',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('cupertino_today_text')))
+              .data,
+          'Hoy',
         );
       },
     );

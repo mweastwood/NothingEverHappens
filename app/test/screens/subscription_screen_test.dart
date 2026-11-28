@@ -227,7 +227,7 @@ void main() {
         name: 'free_tier_fallback',
       );
 
-    await tester.pumpDeviceBuilder(builder);
+    await tester.pumpDeviceBuilder(builder, wrapper: l10nMaterialAppWrapper());
     await tester.pumpAndSettle();
     await screenMatchesGolden(tester, 'subscription_screen_free_tier_fallback');
   });
@@ -255,7 +255,7 @@ void main() {
         name: 'family_tier_active',
       );
 
-    await tester.pumpDeviceBuilder(builder);
+    await tester.pumpDeviceBuilder(builder, wrapper: l10nMaterialAppWrapper());
     await tester.pumpAndSettle();
     await screenMatchesGolden(tester, 'subscription_screen_family_tier_active');
   });

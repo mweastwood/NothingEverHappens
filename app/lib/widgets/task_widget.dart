@@ -577,11 +577,20 @@ class _TaskWidgetState extends ConsumerState<TaskWidget>
           children: [
             if (widget.instance.description.isNotEmpty) ...[
               const SizedBox(height: 4),
-              MarkdownBody(
-                data: widget.instance.description,
-                selectable: _isMouse,
-                styleSheet: MarkdownStyles.taskDescription(context),
-              ),
+              if (_isMouse)
+                SelectionArea(
+                  child: MarkdownBody(
+                    data: widget.instance.description,
+                    selectable: false,
+                    styleSheet: MarkdownStyles.taskDescription(context),
+                  ),
+                )
+              else
+                MarkdownBody(
+                  data: widget.instance.description,
+                  selectable: false,
+                  styleSheet: MarkdownStyles.taskDescription(context),
+                ),
             ],
             const SizedBox(height: 8),
             Wrap(

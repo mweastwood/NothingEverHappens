@@ -88,7 +88,9 @@ class MarkdownStyles {
     double blockSpacing = descriptionBlockSpacing,
   }) {
     final baseStyleSheet = fromTheme(theme);
-    final baseTextStyle = textStyle ?? theme.textTheme.bodyMedium;
+    final baseTextStyle = textStyle != null
+        ? (theme.textTheme.bodyMedium?.merge(textStyle) ?? textStyle)
+        : theme.textTheme.bodyMedium;
 
     return baseStyleSheet.copyWith(
       p: baseTextStyle,

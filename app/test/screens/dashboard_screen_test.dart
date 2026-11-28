@@ -405,6 +405,7 @@ void main() {
 
     await tester.pumpWidgetBuilder(
       createTestWidget(),
+      wrapper: noWrap(),
       surfaceSize: const Size(400, 800),
     );
 

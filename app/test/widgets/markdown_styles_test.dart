@@ -54,6 +54,9 @@ void main() {
       );
 
       const customStyle = TextStyle(fontSize: 12, color: Colors.amber);
+      final expectedMerged = Theme.of(
+        capturedContext,
+      ).textTheme.bodyMedium!.merge(customStyle);
       final styleSheet = MarkdownStyles.taskDescription(
         capturedContext,
         textStyle: customStyle,
@@ -62,9 +65,86 @@ void main() {
 
       expect(styleSheet.blockSpacing, equals(2.0));
       expect(styleSheet.pPadding, equals(EdgeInsets.zero));
-      expect(styleSheet.p, equals(customStyle));
-      expect(styleSheet.listBullet, equals(customStyle));
+      expect(styleSheet.p, equals(expectedMerged));
+      expect(styleSheet.listBullet, equals(expectedMerged));
+      expect(styleSheet.p?.fontSize, equals(12));
+      expect(styleSheet.p?.color, equals(Colors.amber));
     });
+
+    test(
+      'taskDescriptionFromTheme preserves dark-mode text color when given a partial textStyle',
+      () {
+        final darkTheme = ThemeData.dark();
+        final styleSheet = MarkdownStyles.taskDescriptionFromTheme(
+          darkTheme,
+          textStyle: const TextStyle(fontSize: 12),
+        );
+
+        expect(styleSheet.p?.fontSize, equals(12));
+        expect(
+          styleSheet.p?.color,
+          equals(darkTheme.textTheme.bodyMedium?.color),
+        );
+        expect(
+          styleSheet.listBullet?.color,
+          equals(darkTheme.textTheme.bodyMedium?.color),
+        );
+      },
+    );
+
+    test(
+      'fromTheme maps light and dark material_ui ThemeData fields accurately',
+      () {
+        for (final theme in [ThemeData.light(), ThemeData.dark()]) {
+          final sheet = MarkdownStyles.fromTheme(theme);
+          final bodyMedium = theme.textTheme.bodyMedium;
+          final expectedCodeFontSize = (bodyMedium?.fontSize ?? 14.0) * 0.85;
+
+          expect(sheet.p, equals(bodyMedium));
+          expect(sheet.h1, equals(theme.textTheme.headlineSmall));
+          expect(sheet.h2, equals(theme.textTheme.titleLarge));
+          expect(sheet.h3, equals(theme.textTheme.titleMedium));
+          expect(sheet.h4, equals(theme.textTheme.bodyLarge));
+          expect(sheet.h5, equals(theme.textTheme.bodyLarge));
+          expect(sheet.h6, equals(theme.textTheme.bodyLarge));
+          expect(sheet.code?.fontFamily, equals('monospace'));
+          expect(sheet.code?.fontSize, closeTo(expectedCodeFontSize, 0.001));
+          expect(sheet.code?.color, equals(bodyMedium?.color));
+          expect(sheet.checkbox?.color, equals(theme.primaryColor));
+          expect(
+            sheet.tableBorder,
+            equals(TableBorder.all(color: theme.dividerColor)),
+          );
+          expect(
+            (sheet.codeblockDecoration as BoxDecoration?)?.color,
+            equals(theme.cardTheme.color ?? theme.cardColor),
+          );
+          expect(
+            ((sheet.horizontalRuleDecoration as BoxDecoration?)?.border
+                    as Border?)
+                ?.top
+                .color,
+            equals(theme.dividerColor),
+          );
+        }
+      },
+    );
+
+    test(
+      'fromTheme falls back to 14.0 base fontSize when bodyMedium has null fontSize',
+      () {
+        final base = ThemeData.dark();
+        final theme = base.copyWith(
+          textTheme: base.textTheme.copyWith(
+            bodyMedium: const TextStyle(color: Colors.white),
+          ),
+        );
+        final sheet = MarkdownStyles.fromTheme(theme);
+
+        expect(sheet.code?.fontSize, closeTo(14.0 * 0.85, 0.001));
+        expect(sheet.code?.color, equals(Colors.white));
+      },
+    );
 
     testWidgets(
       'taskDescriptionFromTheme configures styles correctly from ThemeData',

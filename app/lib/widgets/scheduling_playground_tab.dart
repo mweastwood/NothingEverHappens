@@ -6,6 +6,7 @@ import '../logic/app_clock.dart';
 import '../logic/l10n_extension.dart';
 import '../logic/relative_time.dart';
 import '../logic/scheduler_engine.dart';
+import 'markdown_styles.dart';
 import 'schedule_rule_config_widget.dart';
 import 'month_grid.dart';
 import 'upcoming_occurrences_preview.dart';
@@ -197,6 +198,7 @@ class _SchedulingPlaygroundTabState extends State<SchedulingPlaygroundTab> {
                   padding: const EdgeInsets.all(16.0),
                   child: MarkdownBody(
                     data: context.l10n.schedulingPlaygroundHelpContent,
+                    styleSheet: MarkdownStyles.fromTheme(Theme.of(context)),
                   ),
                 ),
               ),

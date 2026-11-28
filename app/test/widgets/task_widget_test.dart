@@ -1080,6 +1080,13 @@ void main() {
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
         isFalse,
       );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsNothing,
+      );
 
       // Click mouse on the task widget to simulate mouse interaction
       final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1100,7 +1107,14 @@ void main() {
       );
       expect(
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
-        isTrue,
+        isFalse,
+      );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
       );
 
       // Try to fling to complete (LTR) - should do nothing because direction is none
@@ -1113,6 +1127,53 @@ void main() {
       await gesture.up();
       await gesture.removePointer();
     },
+  );
+
+  testWidgets(
+    'TaskWidget mouse right-click on Markdown description opens context menu without localization error',
+    (tester) async {
+      await tester.pumpWidget(createWidget(testTask));
+
+      final descriptionFinder = find.byType(MarkdownBody);
+      final descriptionCenter = tester.getCenter(descriptionFinder);
+
+      // Hover with mouse to enter mouse selection mode (_isMouse = true),
+      // then right-click (secondary mouse button) to open the adaptive
+      // text selection context menu.
+      final mouseGesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await mouseGesture.addPointer(location: descriptionCenter);
+      await mouseGesture.moveTo(descriptionCenter);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.ancestor(
+          of: descriptionFinder,
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
+      );
+
+      await mouseGesture.down(descriptionCenter);
+      await tester.pump();
+      await mouseGesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^select all$', caseSensitive: false)),
+        findsOneWidget,
+      );
+
+      await mouseGesture.removePointer();
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
+    }),
   );
 
   testWidgets(
@@ -1135,6 +1196,13 @@ void main() {
       expect(
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
         isFalse,
+      );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsNothing,
       );
 
       // 2. Verify ListTile onLongPress is NOT null
@@ -1185,6 +1253,13 @@ void main() {
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
         isFalse,
       );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsNothing,
+      );
 
       // 1. Hover mouse -> Switches to mouse mode
       final mouseGesture = await tester.createGesture(
@@ -1208,7 +1283,14 @@ void main() {
       );
       expect(
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
-        isTrue,
+        isFalse,
+      );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
       );
 
       // 2. Tap screen (touch down) -> Switches back to touch mode
@@ -1230,6 +1312,13 @@ void main() {
       expect(
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).selectable,
         isFalse,
+      );
+      expect(
+        find.ancestor(
+          of: find.byType(MarkdownBody),
+          matching: find.byType(SelectionArea),
+        ),
+        findsNothing,
       );
 
       // Clean up gestures
