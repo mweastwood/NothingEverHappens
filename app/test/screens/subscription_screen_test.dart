@@ -1,6 +1,6 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -227,7 +227,7 @@ void main() {
         name: 'free_tier_fallback',
       );
 
-    await tester.pumpDeviceBuilder(builder);
+    await tester.pumpDeviceBuilder(builder, wrapper: l10nMaterialAppWrapper());
     await tester.pumpAndSettle();
     await screenMatchesGolden(tester, 'subscription_screen_free_tier_fallback');
   });
@@ -255,7 +255,7 @@ void main() {
         name: 'family_tier_active',
       );
 
-    await tester.pumpDeviceBuilder(builder);
+    await tester.pumpDeviceBuilder(builder, wrapper: l10nMaterialAppWrapper());
     await tester.pumpAndSettle();
     await screenMatchesGolden(tester, 'subscription_screen_family_tier_active');
   });

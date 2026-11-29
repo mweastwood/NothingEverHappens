@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:golden_toolkit/golden_toolkit.dart' hide materialAppWrapper;
 import 'package:nothing_ever_happens/screens/help_screen.dart';
@@ -1068,6 +1069,41 @@ void main() {
         await tester.pumpAndSettle();
 
         await screenMatchesGolden(tester, 'help_screen_missed_policies');
+      },
+    );
+
+    testWidgets(
+      'Help tabs apply dark theme text color to all MarkdownBody widgets',
+      (WidgetTester tester) async {
+        setLargeScreenSize(tester);
+        final darkTheme = ThemeData.dark();
+        final expectedTextColor = darkTheme.textTheme.bodyMedium?.color;
+        expect(expectedTextColor, isNotNull);
+
+        for (final tab in const <Widget>[
+          BasicTaskCompletionTab(),
+          SchedulingPlaygroundTab(),
+          MissedPoliciesPlaygroundTab(),
+        ]) {
+          await tester.pumpWidget(
+            l10nMaterialAppWrapper(theme: darkTheme)(tab),
+          );
+          await tester.pumpAndSettle();
+
+          final markdownWidgets = tester
+              .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+              .toList();
+          expect(markdownWidgets, isNotEmpty);
+          for (final markdown in markdownWidgets) {
+            expect(
+              markdown.styleSheet,
+              isNotNull,
+              reason:
+                  'Every MarkdownBody must receive a material_ui styleSheet',
+            );
+            expect(markdown.styleSheet!.p?.color, equals(expectedTextColor));
+          }
+        }
       },
     );
   });

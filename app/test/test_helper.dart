@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:golden_toolkit/golden_toolkit.dart' as gt;
 import 'package:nothing_ever_happens/l10n/app_localizations.dart';
+import 'package:nothing_ever_happens/logic/l10n_extension.dart';
 import 'package:nothing_ever_happens/logic/user_settings_repository.dart';
 import 'package:nothing_ever_happens/logic/task_repository.dart';
 import 'package:nothing_ever_happens/logic/user_settings.dart';
@@ -32,13 +32,8 @@ final List<Override> defaultTestOverrides = [
 Widget buildTestableWidget({required Widget child, Locale? locale}) {
   return MaterialApp(
     locale: locale,
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
-    supportedLocales: const [Locale('en'), Locale('es')],
+    localizationsDelegates: appLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     home: child,
   );
 }
@@ -51,11 +46,12 @@ gt.WidgetWrapper l10nMaterialAppWrapper({
   Iterable<Locale>? localeOverrides,
   ThemeData? theme,
 }) {
-  return gt.materialAppWrapper(
-    platform: platform,
-    localizations: localizations ?? AppLocalizations.localizationsDelegates,
-    navigatorObserver: navigatorObserver,
-    localeOverrides: localeOverrides ?? AppLocalizations.supportedLocales,
-    theme: theme,
+  return (child) => MaterialApp(
+    localizationsDelegates: localizations ?? appLocalizationsDelegates,
+    supportedLocales: localeOverrides ?? AppLocalizations.supportedLocales,
+    theme: theme?.copyWith(platform: platform),
+    debugShowCheckedModeBanner: false,
+    home: Material(child: child),
+    navigatorObservers: [?navigatorObserver],
   );
 }

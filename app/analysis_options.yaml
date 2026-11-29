@@ -13,6 +13,10 @@ analyzer:
   exclude:
     - "**/*.mocks.dart"
     - "**/*.g.dart"
+    # Flutter 3.50's gen-l10n template still emits deprecated flutter_localizations
+    # GlobalMaterialLocalizations/GlobalCupertinoLocalizations references with only
+    # `ignore_for_file: type=lint`, which does not suppress deprecation infos.
+    - "lib/l10n/app_localizations*.dart"
     - build/**
     - android/**
     - ios/**
