@@ -110,18 +110,6 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
     if (rule == null || rule is OneOffSchedule) {
       return l10n.oneOffLabel;
     }
-    final policy = rule.schedulingPolicy;
-    if (policy is CompletionRelativePolicy) {
-      final days = policy.interval.inDays;
-      if (policy.interval <= const Duration(days: 1)) {
-        return l10n.dailyLabel;
-      }
-      if (policy.interval.inHours % (24 * 7) == 0 && days >= 7) {
-        final weeks = days ~/ 7;
-        return weeks == 1 ? l10n.weeklyLabel : l10n.everyNWeeks(weeks);
-      }
-      return l10n.everyNDays(days > 0 ? days : 1);
-    }
     if (rule is YearlySchedule) {
       return rule.interval > 1
           ? l10n.everyNYears(rule.interval)
@@ -131,6 +119,18 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
       return rule.interval > 1
           ? l10n.everyNMonths(rule.interval)
           : l10n.monthlyLabel;
+    }
+    final policy = rule.schedulingPolicy;
+    if (policy is CompletionRelativePolicy) {
+      final days = policy.interval.inDays;
+      if (policy.interval <= const Duration(days: 1)) {
+        return l10n.dailyLabel;
+      }
+      if (policy.interval.inMinutes % (7 * 24 * 60) == 0 && days >= 7) {
+        final weeks = days ~/ 7;
+        return weeks == 1 ? l10n.weeklyLabel : l10n.everyNWeeks(weeks);
+      }
+      return l10n.everyNDays(days > 0 ? days : 1);
     }
     if (rule is WeeklySchedule) {
       return rule.interval > 1
@@ -300,9 +300,16 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
                       children: [
                         Expanded(child: capacityText),
                         const SizedBox(width: 8),
-                        Flexible(
-                          flex: 0,
-                          child: _buildModeToggle(context, theme),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: ((constraints.maxWidth - 18) * 0.75)
+                                .clamp(120.0, double.infinity),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: _buildModeToggle(context, theme),
+                          ),
                         ),
                       ],
                     ),

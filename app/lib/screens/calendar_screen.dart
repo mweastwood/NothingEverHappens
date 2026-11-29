@@ -62,6 +62,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   late final List<DateTime> _months;
   late final int _currentMonthIndex;
   late final PageController _monthPageController;
+  final GlobalKey _monthPaneKey = GlobalKey();
+  final GlobalKey _dayPaneKey = GlobalKey();
 
   late int _visibleMonthIndex;
   late CivilDay _selectedDay;
@@ -283,6 +285,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     );
 
     final dayPane = CalendarDayPane(
+      key: _dayPaneKey,
       selectedDay: _selectedDay,
       today: today,
       dayTasks: selectedDayTasks,
@@ -316,16 +319,19 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final useHorizontalSplit = constraints.maxWidth >= 640.0;
-                  final monthPane = _buildMonthPane(
-                    context,
-                    instances: instances,
-                    schedules: schedules,
-                    today: today,
-                    currentUserId: currentUserId,
-                    firstDayOfWeek: firstDayOfWeek,
-                    labelsMap: labelsMap,
-                    userSettings: userSettings,
-                    isWide: useHorizontalSplit,
+                  final monthPane = KeyedSubtree(
+                    key: _monthPaneKey,
+                    child: _buildMonthPane(
+                      context,
+                      instances: instances,
+                      schedules: schedules,
+                      today: today,
+                      currentUserId: currentUserId,
+                      firstDayOfWeek: firstDayOfWeek,
+                      labelsMap: labelsMap,
+                      userSettings: userSettings,
+                      isWide: useHorizontalSplit,
+                    ),
                   );
 
                   if (useHorizontalSplit) {
@@ -349,12 +355,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     );
                   }
 
-                  // On very short narrow viewports (e.g. split-screen or short
-                  // landscape), cap the month pane to half the viewport height
-                  // inside a scrollable box so neither pane overflows.
+                  // On compact narrow viewports (e.g. compact phones with
+                  // AppBar + NavigationBar, split-screen, or short landscape),
+                  // cap the month pane to half the viewport height inside a
+                  // scrollable box so the day pane (especially embedded
+                  // Timeline at elevated text scales) retains usable space.
                   final bool isShortViewport =
                       constraints.hasBoundedHeight &&
-                      constraints.maxHeight < 520.0;
+                      constraints.maxHeight < 620.0;
                   final Widget topMonthSection = isShortViewport
                       ? ConstrainedBox(
                           constraints: BoxConstraints(
@@ -415,6 +423,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final monthTitle = formatCalendarMonthYear(locale, activeMonth);
     final isCurrentMonth =
         activeMonth.year == today.year && activeMonth.month == today.month;
+    final effectiveMonthIndex = _programmaticMonthTarget ?? _visibleMonthIndex;
 
     final cellHeight = isWide
         ? CalendarMonthCard.wideCellHeight
@@ -437,8 +446,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 icon: const Icon(Icons.chevron_left, size: 22),
                 visualDensity: VisualDensity.compact,
                 tooltip: context.l10n.calendarPreviousMonth,
-                onPressed: _visibleMonthIndex > 0
-                    ? () => _goToMonthIndex(_visibleMonthIndex - 1, today)
+                onPressed: effectiveMonthIndex > 0
+                    ? () => _goToMonthIndex(
+                        (_programmaticMonthTarget ?? _visibleMonthIndex) - 1,
+                        today,
+                      )
                     : null,
               ),
               Expanded(
@@ -466,8 +478,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 icon: const Icon(Icons.chevron_right, size: 22),
                 visualDensity: VisualDensity.compact,
                 tooltip: context.l10n.calendarNextMonth,
-                onPressed: _visibleMonthIndex < _months.length - 1
-                    ? () => _goToMonthIndex(_visibleMonthIndex + 1, today)
+                onPressed: effectiveMonthIndex < _months.length - 1
+                    ? () => _goToMonthIndex(
+                        (_programmaticMonthTarget ?? _visibleMonthIndex) + 1,
+                        today,
+                      )
                     : null,
               ),
               TextButton(

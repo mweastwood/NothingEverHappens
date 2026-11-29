@@ -280,8 +280,9 @@ class CalendarMonthCard extends StatelessWidget {
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Positioned(
-                        left: todayCol * cellWidth,
+                      Positioned.directional(
+                        textDirection: Directionality.of(context),
+                        start: todayCol * cellWidth,
                         top: todayRow * cellHeight,
                         width: cellWidth,
                         height: cellHeight,
@@ -402,79 +403,83 @@ class CalendarDayCellSlot extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.all(1.5),
-      child: InkWell(
-        key: Key('calendar_day_${civilDay.year}_${civilDay.month}_$dayNum'),
-        onTap: () {
-          if (onDayTap != null) {
-            onDayTap!(civilDay);
-          } else {
-            CalendarDayDetailsSheet.show(context, day: civilDay);
-          }
-        },
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: cellDecoration,
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 2.5 : 4.5,
-            vertical: 3.0,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Row 1: Day number (with subtle completed check when all done)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '$dayNum',
-                      style: TextStyle(
-                        fontSize: compact ? 10.5 : 12.0,
-                        height: 1.1,
-                        fontWeight:
-                            (isToday ||
-                                isSelected ||
-                                workload.hasHighlightedTasks)
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: dayNumberColor,
-                      ),
-                    ),
-                    if (workload.allCompleted) ...[
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.check_circle,
-                        size: compact ? 8.5 : 9.5,
-                        color: theme.colorScheme.primary.withValues(
-                          alpha: 0.75,
+      child: Semantics(
+        selected: isSelected,
+        button: true,
+        child: InkWell(
+          key: Key('calendar_day_${civilDay.year}_${civilDay.month}_$dayNum'),
+          onTap: () {
+            if (onDayTap != null) {
+              onDayTap!(civilDay);
+            } else {
+              CalendarDayDetailsSheet.show(context, day: civilDay);
+            }
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            decoration: cellDecoration,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 2.5 : 4.5,
+              vertical: 3.0,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Row 1: Day number (with subtle completed check when all done)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$dayNum',
+                        style: TextStyle(
+                          fontSize: compact ? 10.5 : 12.0,
+                          height: 1.1,
+                          fontWeight:
+                              (isToday ||
+                                  isSelected ||
+                                  workload.hasHighlightedTasks)
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: dayNumberColor,
                         ),
                       ),
+                      if (workload.allCompleted) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.check_circle,
+                          size: compact ? 8.5 : 9.5,
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.75,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              // Row 2: Label dots for one-off / rarer-than-weekly tasks only
-              CalendarHighlightedDotsRow(
-                key: Key(
-                  'highlighted_dots_${civilDay.year}_${civilDay.month}_$dayNum',
+                // Row 2: Label dots for one-off / rarer-than-weekly tasks only
+                CalendarHighlightedDotsRow(
+                  key: Key(
+                    'highlighted_dots_${civilDay.year}_${civilDay.month}_$dayNum',
+                  ),
+                  dotColorKeys: workload.highlightedDotColorKeys,
+                  dimmed: workload.allCompleted,
+                  compact: compact,
                 ),
-                dotColorKeys: workload.highlightedDotColorKeys,
-                dimmed: workload.allCompleted,
-                compact: compact,
-              ),
-              // Row 3: Folded capacity bar (routine + weekly + highlighted)
-              if (workload.isNotEmpty)
-                CalendarLabelCapacityBar(
-                  workload: workload,
-                  scaleCapacityHours: scaleCapacityHours,
-                  height: compact ? 3.0 : 3.5,
-                )
-              else
-                SizedBox(height: compact ? 3.0 : 3.5),
-            ],
+                // Row 3: Folded capacity bar (routine + weekly + highlighted)
+                if (workload.isNotEmpty)
+                  CalendarLabelCapacityBar(
+                    workload: workload,
+                    scaleCapacityHours: scaleCapacityHours,
+                    height: compact ? 3.0 : 3.5,
+                  )
+                else
+                  SizedBox(height: compact ? 3.0 : 3.5),
+              ],
+            ),
           ),
         ),
       ),
@@ -511,34 +516,38 @@ class CalendarHighlightedDotsRow extends StatelessWidget {
 
     return SizedBox(
       height: dotSize + 1.5,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (int i = 0; i < visibleKeys.length; i++) ...[
-            if (i > 0) SizedBox(width: compact ? 2.0 : 3.0),
-            Container(
-              width: dotSize,
-              height: dotSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _resolveDotColor(context, theme, visibleKeys[i]),
-              ),
-            ),
-          ],
-          if (hasOverflow) ...[
-            SizedBox(width: compact ? 1.5 : 2.5),
-            Container(
-              width: dotSize * 0.65,
-              height: dotSize * 0.65,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: theme.colorScheme.onSurfaceVariant.withValues(
-                  alpha: dimmed ? 0.35 : 0.65,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (int i = 0; i < visibleKeys.length; i++) ...[
+              if (i > 0) SizedBox(width: compact ? 2.0 : 3.0),
+              Container(
+                width: dotSize,
+                height: dotSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _resolveDotColor(context, theme, visibleKeys[i]),
                 ),
               ),
-            ),
+            ],
+            if (hasOverflow) ...[
+              SizedBox(width: compact ? 1.5 : 2.5),
+              Container(
+                width: dotSize * 0.65,
+                height: dotSize * 0.65,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.colorScheme.onSurfaceVariant.withValues(
+                    alpha: dimmed ? 0.35 : 0.65,
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

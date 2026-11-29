@@ -467,4 +467,93 @@ void main() {
     );
     expect(headers3, equals(headers1));
   });
+
+  testWidgets(
+    'CalendarHighlightedDotsRow with 4+ highlighted tasks does not overflow at 40-44.5px cell widths and exposes selected Semantics',
+    (tester) async {
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        const targetDay = CivilDay(year: 2026, month: 3, day: 12);
+        final fourOneOffs = List.generate(4, (i) {
+          final rule = OneOffSchedule(
+            id: 'R-m$i',
+            scheduleId: 'S-m$i',
+            date: targetDay,
+            startRelativeTime: const RelativeTime(
+              dayOffset: 0,
+              hour: 9,
+              minute: 0,
+            ),
+            dueRelativeTime: const RelativeTime(
+              dayOffset: 0,
+              hour: 10,
+              minute: 0,
+            ),
+          );
+          final schedule = TaskSchedule(
+            id: 'S-m$i',
+            title: 'Milestone $i',
+            description: '',
+            priority: TaskPriority.high,
+            estimatedDuration: const Duration(minutes: 30),
+            schedules: [rule],
+          );
+          return CalendarDayTask(
+            id: 't-m$i',
+            title: schedule.title,
+            priority: schedule.priority,
+            isInstance: true,
+            schedule: schedule,
+            matchingRule: rule,
+          );
+        });
+
+        // 282.4px corresponds to 720px horizontal-split left pane (cellWidth ~40.34px);
+        // 298px corresponds to 310px narrow portrait (cellWidth ~42.57px).
+        for (final cardWidth in [282.4, 298.0]) {
+          await tester.pumpWidget(
+            buildTestableWidget(
+              child: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: cardWidth,
+                    child: CalendarMonthCard(
+                      monthDate: DateTime(2026, 3, 1),
+                      dayTaskMap: {targetDay: fourOneOffs},
+                      today: const CivilDay(year: 2026, month: 3, day: 8),
+                      selectedDay: targetDay,
+                      isWide: cardWidth < 290,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            find.byKey(const Key('highlighted_dots_2026_3_12')),
+            findsOneWidget,
+          );
+          expect(
+            tester.getSemantics(
+              find.byKey(const Key('calendar_day_2026_3_12')),
+            ),
+            matchesSemantics(
+              label: '12',
+              hasSelectedState: true,
+              isSelected: true,
+              isButton: true,
+              hasTapAction: true,
+              hasFocusAction: true,
+              isFocusable: true,
+            ),
+          );
+        }
+      } finally {
+        semanticsHandle.dispose();
+      }
+    },
+  );
 }
