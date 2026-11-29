@@ -753,4 +753,144 @@ void main() {
       await reloadedDataSource.dispose();
     },
   );
+
+  test(
+    'recovers automatically when syncMetaBox throws FileSystemException: File closed',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+
+      // Simulate a StorageBackendVm whose underlying RandomAccessFile was
+      // closed mid-compaction while Box.isOpen still reports true.
+      final brokenBox = _ClosedFileFakeBox(
+        '/data/user/0/com.mweastwood.nothing_ever_happens/app_flutter/syncmetabox.hive',
+      );
+      ds.setSyncMetaBoxForTesting(brokenBox);
+
+      // Should not throw; should report non-fatally, reopen syncMetaBox, and
+      // persist both values cleanly on retry.
+      await ds.setIsActivePremium(true);
+      await ds.markDirty('S-recovered-1');
+
+      expect(brokenBox.closeCalled, isTrue);
+      expect(errorHandler.history, isNotEmpty);
+      expect(errorHandler.history.first.error, isA<FileSystemException>());
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(ds.getDirtyTaskIds(), contains('S-recovered-1'));
+
+      // Verify data actually persisted to the reopened on-disk Hive box.
+      final boxOnDisk = Hive.box<Map>('syncMetaBox');
+      expect(boxOnDisk.get('is_active_premium'), equals({'value': true}));
+      expect(
+        (boxOnDisk.get('dirty_tasks')?['list'] as List?),
+        contains('S-recovered-1'),
+      );
+
+      await ds.dispose();
+    },
+  );
+
+  test(
+    'degrades gracefully to in-memory _memMeta when syncMetaBox reopen also fails',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+
+      const fakePath =
+          '/data/user/0/com.mweastwood.nothing_ever_happens/app_flutter/syncmetabox.hive';
+      ds.setSyncMetaBoxForTesting(_ClosedFileFakeBox(fakePath));
+      ds.boxOpenerOverride = (_) async =>
+          throw const FileSystemException('File closed', fakePath);
+
+      await ds.setIsActivePremium(true);
+      await ds.markDirty('S-mem-only');
+      final launchCount = await ds.incrementAppLaunchCount();
+
+      expect(errorHandler.history, isNotEmpty);
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(ds.getDirtyTaskIds(), contains('S-mem-only'));
+      expect(launchCount, equals(1));
+      expect(ds.getAppLaunchCount(), equals(1));
+
+      await ds.dispose();
+    },
+  );
+
+  test(
+    'serializes concurrent syncMetaBox writes without losing counter or dirty-list updates',
+    () async {
+      await Future.wait([
+        for (int i = 0; i < 10; i++) dataSource.incrementAppLaunchCount(),
+        for (int i = 0; i < 10; i++) dataSource.markDirty('S-concurrent-$i'),
+        dataSource.setIsActivePremium(true),
+      ]);
+
+      expect(dataSource.getAppLaunchCount(), equals(10));
+      expect(dataSource.getIsActivePremium(), isTrue);
+      final dirty = dataSource.getDirtyTaskIds();
+      expect(dirty.length, equals(10));
+      for (int i = 0; i < 10; i++) {
+        expect(dirty, contains('S-concurrent-$i'));
+      }
+    },
+  );
+
+  test(
+    'dispose(closeBoxes: true) closes all Hive boxes cleanly for headless workers',
+    () async {
+      expect(Hive.isBoxOpen('tasksBox'), isTrue);
+      expect(Hive.isBoxOpen('instancesBox'), isTrue);
+      expect(Hive.isBoxOpen('syncMetaBox'), isTrue);
+      expect(Hive.isBoxOpen('settingsBox'), isTrue);
+      expect(Hive.isBoxOpen('recipesBox'), isTrue);
+      expect(Hive.isBoxOpen('notificationIdsBox'), isTrue);
+
+      await dataSource.dispose(closeBoxes: true);
+
+      expect(Hive.isBoxOpen('tasksBox'), isFalse);
+      expect(Hive.isBoxOpen('instancesBox'), isFalse);
+      expect(Hive.isBoxOpen('syncMetaBox'), isFalse);
+      expect(Hive.isBoxOpen('settingsBox'), isFalse);
+      expect(Hive.isBoxOpen('recipesBox'), isFalse);
+      expect(Hive.isBoxOpen('notificationIdsBox'), isFalse);
+    },
+  );
+}
+
+class _ClosedFileFakeBox extends Fake implements Box<Map> {
+  final String _path;
+  bool _open = true;
+  bool closeCalled = false;
+
+  _ClosedFileFakeBox(this._path);
+
+  @override
+  bool get isOpen => _open;
+
+  @override
+  Map? get(dynamic key, {Map? defaultValue}) => defaultValue;
+
+  @override
+  Future<void> put(dynamic key, Map value) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> delete(dynamic key) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<int> clear() async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> close() async {
+    closeCalled = true;
+    _open = false;
+    throw FileSystemException('File closed', _path);
+  }
 }
