@@ -13,17 +13,19 @@ import '../logic/task_repository.dart';
 import '../logic/task_schedule.dart';
 import '../logic/user_settings.dart';
 import '../logic/user_settings_repository.dart';
-import '../logic/utils/layout_breakpoints.dart';
+import '../widgets/calendar_day_pane.dart';
 import '../widgets/calendar_day_timeline_view.dart';
 import '../widgets/calendar_month_card.dart';
 
 export '../logic/calendar_day_task.dart';
 export '../widgets/calendar_day_details_sheet.dart';
+export '../widgets/calendar_day_pane.dart';
 export '../widgets/calendar_day_timeline_view.dart';
 export '../widgets/calendar_month_card.dart';
 export '../widgets/calendar_task_details_sheet.dart';
 
-/// Screen displaying a scrollable calendar view of past and future months.
+/// Screen displaying a split calendar view with a calm label-dot month grid
+/// paired with a live selected-day Agenda / Timeline pane.
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
 
@@ -52,125 +54,182 @@ class CalendarScreen extends ConsumerStatefulWidget {
 }
 
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
-  ScrollController? _scrollController;
+  static const int _pastMonths = 12;
+  static const int _futureMonths = 24;
+  static const int _maxCalendarRows = 6;
+
   late final DateTime _initialNow;
   late final List<DateTime> _months;
   late final int _currentMonthIndex;
+  late final PageController _monthPageController;
+  final GlobalKey _monthPaneKey = GlobalKey();
+  final GlobalKey _dayPaneKey = GlobalKey();
 
-  CivilDay? _zoomedDay;
-
-  void _zoomToDay(CivilDay day) {
-    setState(() {
-      _zoomedDay = day;
-    });
-  }
-
-  void _zoomOutToMonth() {
-    setState(() {
-      _zoomedDay = null;
-    });
-  }
+  late int _visibleMonthIndex;
+  late CivilDay _selectedDay;
+  CalendarDayPaneMode _paneMode = CalendarDayPaneMode.agenda;
+  bool _isTimelineExpanded = false;
+  int? _programmaticMonthTarget;
 
   @override
   void initState() {
     super.initState();
     _initialNow = AppClock.now;
-
-    // Generate 12 months in the past to 24 months in the future
-    _months = [];
-    const pastMonths = 12;
-    const futureMonths = 24;
-
-    for (int i = -pastMonths; i <= futureMonths; i++) {
-      _months.add(DateTime(_initialNow.year, _initialNow.month + i, 1));
-    }
-    _currentMonthIndex = pastMonths;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_scrollController == null) {
-      final isWide = isWideScreen(context);
-      final firstDayOfWeek =
-          ref.read(userSettingsProvider).value?.firstDayOfWeek ??
-          FirstDayOfWeek.sunday;
-      final targetOffset = _calculateTargetOffset(
-        isWide: isWide,
-        firstDayOfWeek: firstDayOfWeek,
-      );
-      _scrollController = ScrollController(initialScrollOffset: targetOffset);
-    }
+    _months = [
+      for (int i = -_pastMonths; i <= _futureMonths; i++)
+        DateTime(_initialNow.year, _initialNow.month + i, 1),
+    ];
+    _currentMonthIndex = _pastMonths;
+    _visibleMonthIndex = _currentMonthIndex;
+    _selectedDay = CivilDay.fromDateTime(_initialNow);
+    // keepPage: false avoids PageStorage restoring a stale month index without
+    // firing onPageChanged when HomeScreen unmounts/remounts CalendarScreen.
+    _monthPageController = PageController(
+      initialPage: _currentMonthIndex,
+      keepPage: false,
+    );
   }
 
   @override
   void dispose() {
-    _scrollController?.dispose();
+    _monthPageController.dispose();
     super.dispose();
   }
 
-  int _getWeeksInMonth(DateTime monthDate, FirstDayOfWeek firstDayOfWeek) {
+  int? _indexForMonth(int year, int month) {
+    for (int i = 0; i < _months.length; i++) {
+      if (_months[i].year == year && _months[i].month == month) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  void _selectDay(CivilDay day) {
+    setState(() {
+      _selectedDay = day;
+    });
+  }
+
+  void _onTimelineDayChanged(CivilDay day) {
+    final targetMonthIdx = _indexForMonth(day.year, day.month);
+    setState(() {
+      _selectedDay = day;
+      if (targetMonthIdx != null) {
+        _visibleMonthIndex = targetMonthIdx;
+      }
+    });
+    if (targetMonthIdx != null &&
+        _monthPageController.hasClients &&
+        _monthPageController.page?.round() != targetMonthIdx) {
+      _programmaticMonthTarget = targetMonthIdx;
+      _monthPageController.jumpToPage(targetMonthIdx);
+      _programmaticMonthTarget = null;
+    }
+  }
+
+  CivilDay _resolveSelectedDayForMonth(DateTime monthDate, CivilDay today) {
+    if (_selectedDay.year == monthDate.year &&
+        _selectedDay.month == monthDate.month) {
+      return _selectedDay;
+    }
+    if (monthDate.year == today.year && monthDate.month == today.month) {
+      return today;
+    }
     final daysInMonth = DateTime(monthDate.year, monthDate.month + 1, 0).day;
-    final firstWeekday = DateTime(
-      monthDate.year,
-      monthDate.month,
-      1,
-    ).weekday; // 1=Mon, 7=Sun
-    final leadingEmptyCount = firstDayOfWeek.getLeadingEmptySlots(firstWeekday);
-    final totalSlots = leadingEmptyCount + daysInMonth;
-    return (totalSlots / 7).ceil();
-  }
-
-  double _calculateTargetOffset({
-    required bool isWide,
-    required FirstDayOfWeek firstDayOfWeek,
-  }) {
-    if (isWide) {
-      double offset = 10.0; // list top padding
-      final targetRow = _currentMonthIndex ~/ 2;
-      for (int r = 0; r < targetRow; r++) {
-        final idx1 = r * 2;
-        final idx2 = idx1 + 1;
-        final weeks1 = _getWeeksInMonth(_months[idx1], firstDayOfWeek);
-        final weeks2 = idx2 < _months.length
-            ? _getWeeksInMonth(_months[idx2], firstDayOfWeek)
-            : 0;
-        final maxWeeks = weeks1 > weeks2 ? weeks1 : weeks2;
-        offset += 58.0 + (maxWeeks * CalendarMonthCard.wideCellHeight) + 16.0;
-      }
-      return offset;
-    } else {
-      double offset = 8.0; // list top padding
-      for (int i = 0; i < _currentMonthIndex; i++) {
-        final weeks = _getWeeksInMonth(_months[i], firstDayOfWeek);
-        offset += 58.0 + (weeks * CalendarMonthCard.narrowCellHeight) + 12.0;
-      }
-      return offset;
-    }
-  }
-
-  void _scrollToCurrentMonth({
-    bool animate = false,
-    required FirstDayOfWeek firstDayOfWeek,
-  }) {
-    if (!mounted) return;
-    final controller = _scrollController;
-    if (controller == null || !controller.hasClients) return;
-    final isWide = isWideScreen(context);
-    final targetOffset = _calculateTargetOffset(
-      isWide: isWide,
-      firstDayOfWeek: firstDayOfWeek,
+    final clampedDay = _selectedDay.day.clamp(1, daysInMonth);
+    return CivilDay(
+      year: monthDate.year,
+      month: monthDate.month,
+      day: clampedDay,
     );
+  }
 
-    if (animate) {
-      controller.animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
-    } else {
-      controller.jumpTo(targetOffset);
+  void _onMonthPageChanged(int index, CivilDay today) {
+    if (_programmaticMonthTarget != null && index != _programmaticMonthTarget) {
+      return;
     }
+    if (_programmaticMonthTarget == index) {
+      _programmaticMonthTarget = null;
+    }
+    final monthDate = _months[index];
+    final nextSelected = _resolveSelectedDayForMonth(monthDate, today);
+    setState(() {
+      _visibleMonthIndex = index;
+      _selectedDay = nextSelected;
+    });
+  }
+
+  void _goToMonthIndex(int targetIndex, CivilDay today, {bool animate = true}) {
+    final clamped = targetIndex.clamp(0, _months.length - 1);
+    if (!_monthPageController.hasClients) {
+      _onMonthPageChanged(clamped, today);
+      return;
+    }
+    final distance = (clamped - _visibleMonthIndex).abs();
+    if (!animate || distance > 1) {
+      _programmaticMonthTarget = clamped;
+      _monthPageController.jumpToPage(clamped);
+      _programmaticMonthTarget = null;
+      final monthDate = _months[clamped];
+      setState(() {
+        _visibleMonthIndex = clamped;
+        _selectedDay = _resolveSelectedDayForMonth(monthDate, today);
+      });
+      return;
+    }
+    _programmaticMonthTarget = clamped;
+    _monthPageController
+        .animateToPage(
+          clamped,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        )
+        .whenComplete(() {
+          if (_programmaticMonthTarget == clamped) {
+            _programmaticMonthTarget = null;
+          }
+        });
+  }
+
+  void _jumpToToday(CivilDay today) {
+    final targetIndex =
+        _indexForMonth(today.year, today.month) ?? _currentMonthIndex;
+    final distance = (targetIndex - _visibleMonthIndex).abs();
+    setState(() {
+      _selectedDay = today;
+      _visibleMonthIndex = targetIndex;
+    });
+    if (!_monthPageController.hasClients) return;
+    _programmaticMonthTarget = targetIndex;
+    if (distance > 1) {
+      _monthPageController.jumpToPage(targetIndex);
+      _programmaticMonthTarget = null;
+    } else {
+      _monthPageController
+          .animateToPage(
+            targetIndex,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            if (_programmaticMonthTarget == targetIndex) {
+              _programmaticMonthTarget = null;
+            }
+          });
+    }
+  }
+
+  void _expandTimeline() {
+    setState(() {
+      _isTimelineExpanded = true;
+    });
+  }
+
+  void _collapseTimeline() {
+    setState(() {
+      _isTimelineExpanded = false;
+    });
   }
 
   Map<CivilDay, List<calendar_logic.CalendarDayTask>> _getMonthTaskMap(
@@ -208,183 +267,272 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         userSettings?.firstDayOfWeek ?? FirstDayOfWeek.sunday;
     final labelsMap = ref.watch(allLabelsMapProvider);
 
-    final isWide = isWideScreen(context);
     final today = CivilDay.fromDateTime(AppClock.now);
+    final monthCache = ref.read(calendar_logic.calendarMonthTaskCacheProvider);
+
+    final selectedMonthDate = DateTime(_selectedDay.year, _selectedDay.month);
+    final selectedMonthMap = _getMonthTaskMap(
+      selectedMonthDate,
+      instances,
+      schedules,
+      today: today,
+      currentUserId: currentUserId,
+    );
+    final selectedDayTasks = selectedMonthMap[_selectedDay] ?? const [];
+    final selectedMonthPeakHours = CalendarMonthCard.computePeakMonthHours(
+      selectedMonthDate,
+      selectedMonthMap,
+    );
+
+    final dayPane = CalendarDayPane(
+      key: _dayPaneKey,
+      selectedDay: _selectedDay,
+      today: today,
+      dayTasks: selectedDayTasks,
+      instances: instances,
+      schedules: schedules,
+      currentUserId: currentUserId,
+      labelsMap: labelsMap,
+      userSettings: userSettings,
+      monthTaskCache: monthCache,
+      peakMonthHours: selectedMonthPeakHours,
+      mode: _paneMode,
+      suppressEmbeddedTimeline: _isTimelineExpanded,
+      onModeChanged: (mode) => setState(() => _paneMode = mode),
+      onDayChanged: _onTimelineDayChanged,
+      onExpandTimeline: _expandTimeline,
+    );
 
     return PopScope(
-      canPop: _zoomedDay == null,
+      canPop: !_isTimelineExpanded,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _zoomedDay != null) {
-          _zoomOutToMonth();
+        if (!didPop && _isTimelineExpanded) {
+          _collapseTimeline();
         }
       },
       child: Stack(
         children: [
-          Offstage(
-            offstage: _zoomedDay != null,
-            child: Stack(
-              children: [
-                isWide
-                    ? _buildWideMonthList(
-                        instances,
-                        schedules,
-                        today,
-                        currentUserId: currentUserId,
-                        firstDayOfWeek: firstDayOfWeek,
-                        labelsMap: labelsMap,
-                        userSettings: userSettings,
-                      )
-                    : _buildNarrowMonthList(
-                        instances,
-                        schedules,
-                        today,
-                        currentUserId: currentUserId,
-                        firstDayOfWeek: firstDayOfWeek,
-                        labelsMap: labelsMap,
-                        userSettings: userSettings,
-                      ),
-                Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: FloatingActionButton(
-                    key: const Key('calendar_jump_to_today_button'),
-                    heroTag: 'calendar_jump_to_today_fab',
-                    tooltip: context.l10n.calendarJumpToToday,
-                    onPressed: () => _scrollToCurrentMonth(
-                      animate: true,
+          TickerMode(
+            enabled: !_isTimelineExpanded,
+            child: Offstage(
+              offstage: _isTimelineExpanded,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final useHorizontalSplit = constraints.maxWidth >= 640.0;
+                  final monthPane = KeyedSubtree(
+                    key: _monthPaneKey,
+                    child: _buildMonthPane(
+                      context,
+                      instances: instances,
+                      schedules: schedules,
+                      today: today,
+                      currentUserId: currentUserId,
                       firstDayOfWeek: firstDayOfWeek,
+                      labelsMap: labelsMap,
+                      userSettings: userSettings,
+                      isWide: useHorizontalSplit,
                     ),
-                    child: const Icon(Icons.today),
-                  ),
-                ),
-              ],
+                  );
+
+                  if (useHorizontalSplit) {
+                    final leftWidth = (constraints.maxWidth * 0.42).clamp(
+                      280.0,
+                      380.0,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: leftWidth,
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 16),
+                            child: monthPane,
+                          ),
+                        ),
+                        const VerticalDivider(width: 1, thickness: 0.5),
+                        Expanded(child: dayPane),
+                      ],
+                    );
+                  }
+
+                  // On compact narrow viewports (e.g. compact phones with
+                  // AppBar + NavigationBar, split-screen, or short landscape),
+                  // cap the month pane to half the viewport height inside a
+                  // scrollable box so the day pane (especially embedded
+                  // Timeline at elevated text scales) retains usable space.
+                  final bool isShortViewport =
+                      constraints.hasBoundedHeight &&
+                      constraints.maxHeight < 620.0;
+                  final Widget topMonthSection = isShortViewport
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight * 0.5,
+                          ),
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                            child: monthPane,
+                          ),
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                          child: monthPane,
+                        );
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      topMonthSection,
+                      const Divider(height: 1, thickness: 0.5),
+                      Expanded(child: dayPane),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
-          if (_zoomedDay != null)
+          if (_isTimelineExpanded)
             CalendarDayTimelineView(
-              initialDay: _zoomedDay!,
-              onBackToMonth: _zoomOutToMonth,
+              initialDay: _selectedDay,
+              onBackToMonth: _collapseTimeline,
+              onDayChanged: _onTimelineDayChanged,
               instances: instances,
               schedules: schedules,
               currentUserId: currentUserId,
               today: today,
-              monthTaskCache: ref.read(
-                calendar_logic.calendarMonthTaskCacheProvider,
-              ),
+              monthTaskCache: monthCache,
             ),
         ],
       ),
     );
   }
 
-  Widget _buildWideMonthList(
-    List<TaskInstance> instances,
-    List<TaskSchedule> schedules,
-    CivilDay today, {
-    String? currentUserId,
+  Widget _buildMonthPane(
+    BuildContext context, {
+    required List<TaskInstance> instances,
+    required List<TaskSchedule> schedules,
+    required CivilDay today,
+    required String? currentUserId,
     required FirstDayOfWeek firstDayOfWeek,
     required Map<String, TaskLabel> labelsMap,
-    UserSettings? userSettings,
+    required UserSettings? userSettings,
+    required bool isWide,
   }) {
-    final rowCount = (_months.length / 2).ceil();
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toString();
+    final activeMonth = _months[_visibleMonthIndex];
+    final monthTitle = formatCalendarMonthYear(locale, activeMonth);
+    final isCurrentMonth =
+        activeMonth.year == today.year && activeMonth.month == today.month;
+    final effectiveMonthIndex = _programmaticMonthTarget ?? _visibleMonthIndex;
 
-    return ListView.builder(
-      key: const PageStorageKey<String>('calendar_month_list'),
-      controller: _scrollController,
-      scrollCacheExtent: const ScrollCacheExtent.viewport(1.0),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      itemCount: rowCount,
-      itemBuilder: (context, rowIndex) {
-        final idx1 = rowIndex * 2;
-        final idx2 = idx1 + 1;
+    final cellHeight = isWide
+        ? CalendarMonthCard.wideCellHeight
+        : CalendarMonthCard.narrowCellHeight;
+    // Reserve full 6-row height so swiping between 5-week and 6-week months
+    // never clips the bottom week mid-drag or shifts the day pane below.
+    final gridHeight = 40.0 + (_maxCalendarRows * cellHeight);
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.2,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Month Navigation Header
+          Row(
             children: [
+              IconButton(
+                key: const Key('calendar_previous_month_button'),
+                icon: const Icon(Icons.chevron_left, size: 22),
+                visualDensity: VisualDensity.compact,
+                tooltip: context.l10n.calendarPreviousMonth,
+                onPressed: effectiveMonthIndex > 0
+                    ? () => _goToMonthIndex(
+                        (_programmaticMonthTarget ?? _visibleMonthIndex) - 1,
+                        today,
+                      )
+                    : null,
+              ),
               Expanded(
-                child: CalendarMonthCard(
-                  monthDate: _months[idx1],
-                  dayTaskMap: _getMonthTaskMap(
-                    _months[idx1],
-                    instances,
-                    schedules,
-                    today: today,
-                    currentUserId: currentUserId,
-                  ),
-                  today: today,
-                  isWide: true,
-                  firstDayOfWeek: firstDayOfWeek,
-                  labelsMap: labelsMap,
-                  userSettings: userSettings,
-                  onDayTap: _zoomToDay,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        monthTitle,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: isCurrentMonth
+                              ? theme.colorScheme.primary
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: idx2 < _months.length
-                    ? CalendarMonthCard(
-                        monthDate: _months[idx2],
-                        dayTaskMap: _getMonthTaskMap(
-                          _months[idx2],
-                          instances,
-                          schedules,
-                          today: today,
-                          currentUserId: currentUserId,
-                        ),
-                        today: today,
-                        isWide: true,
-                        firstDayOfWeek: firstDayOfWeek,
-                        labelsMap: labelsMap,
-                        userSettings: userSettings,
-                        onDayTap: _zoomToDay,
+              IconButton(
+                key: const Key('calendar_next_month_button'),
+                icon: const Icon(Icons.chevron_right, size: 22),
+                visualDensity: VisualDensity.compact,
+                tooltip: context.l10n.calendarNextMonth,
+                onPressed: effectiveMonthIndex < _months.length - 1
+                    ? () => _goToMonthIndex(
+                        (_programmaticMonthTarget ?? _visibleMonthIndex) + 1,
+                        today,
                       )
-                    : const SizedBox.shrink(),
+                    : null,
+              ),
+              TextButton(
+                key: const Key('calendar_jump_to_today_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 32),
+                ),
+                onPressed: () => _jumpToToday(today),
+                child: Text(context.l10n.calendarJumpToToday),
               ),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  Widget _buildNarrowMonthList(
-    List<TaskInstance> instances,
-    List<TaskSchedule> schedules,
-    CivilDay today, {
-    String? currentUserId,
-    required FirstDayOfWeek firstDayOfWeek,
-    required Map<String, TaskLabel> labelsMap,
-    UserSettings? userSettings,
-  }) {
-    return ListView.builder(
-      key: const PageStorageKey<String>('calendar_month_list'),
-      controller: _scrollController,
-      scrollCacheExtent: const ScrollCacheExtent.viewport(1.0),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      itemCount: _months.length,
-      itemBuilder: (context, index) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: CalendarMonthCard(
-            monthDate: _months[index],
-            dayTaskMap: _getMonthTaskMap(
-              _months[index],
-              instances,
-              schedules,
-              today: today,
-              currentUserId: currentUserId,
+          // Swipeable Month Grid
+          SizedBox(
+            height: gridHeight,
+            child: PageView.builder(
+              key: const Key('calendar_month_pager'),
+              controller: _monthPageController,
+              itemCount: _months.length,
+              onPageChanged: (index) => _onMonthPageChanged(index, today),
+              itemBuilder: (context, index) {
+                final monthDate = _months[index];
+                return SingleChildScrollView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: CalendarMonthCard(
+                    monthDate: monthDate,
+                    dayTaskMap: _getMonthTaskMap(
+                      monthDate,
+                      instances,
+                      schedules,
+                      today: today,
+                      currentUserId: currentUserId,
+                    ),
+                    today: today,
+                    selectedDay: _selectedDay,
+                    isWide: isWide,
+                    showMonthHeader: false,
+                    firstDayOfWeek: firstDayOfWeek,
+                    labelsMap: labelsMap,
+                    userSettings: userSettings,
+                    onDayTap: _selectDay,
+                  ),
+                );
+              },
             ),
-            today: today,
-            isWide: false,
-            firstDayOfWeek: firstDayOfWeek,
-            labelsMap: labelsMap,
-            userSettings: userSettings,
-            onDayTap: _zoomToDay,
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

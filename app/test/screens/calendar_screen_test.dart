@@ -92,6 +92,29 @@ void main() {
         ),
       ],
     ),
+    TaskSchedule(
+      id: 'S-3',
+      title: 'Dentist Appointment',
+      description: 'Routine dental checkup.',
+      priority: TaskPriority.high,
+      schedules: [
+        OneOffSchedule(
+          id: 'R-3',
+          scheduleId: 'S-3',
+          date: const CivilDay(year: 2026, month: 3, day: 12),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 14,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 15,
+            minute: 30,
+          ),
+        ),
+      ],
+    ),
   ];
 
   final sampleInstances = [
@@ -118,6 +141,18 @@ void main() {
       scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
       startRelativeTime: const RelativeTime(dayOffset: 0, hour: 9, minute: 0),
       dueRelativeTime: const RelativeTime(dayOffset: 0, hour: 17, minute: 0),
+      status: TaskStatus.pending,
+    ),
+    TaskInstance(
+      id: 'I-3',
+      scheduleId: 'S-3',
+      ruleId: 'R-3',
+      title: 'Dentist Appointment',
+      description: 'Routine dental checkup.',
+      priority: TaskPriority.high,
+      scheduledDate: const CivilDay(year: 2026, month: 3, day: 12),
+      startRelativeTime: const RelativeTime(dayOffset: 0, hour: 14, minute: 0),
+      dueRelativeTime: const RelativeTime(dayOffset: 0, hour: 15, minute: 30),
       status: TaskStatus.pending,
     ),
     TaskInstance(
@@ -214,43 +249,44 @@ void main() {
   }
 
   testWidgets(
-    'tapping a calendar day cell zooms in to daily timeline view with expected tasks',
+    'renders split month grid alongside live agenda pane with folded routines and highlighted one-off tasks',
     (tester) async {
-      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.physicalSize = const Size(420, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Tap on day 8 of current month
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      expect(day8Finder, findsWidgets);
-      await tester.tap(day8Finder.first);
+      // Current month grid & live day pane are both visible
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+      expect(find.byType(CalendarDayPane), findsOneWidget);
+      expect(find.text('March 2026'), findsOneWidget);
+
+      // Day 8 only has daily/weekly routine tasks -> collapsed under Routine & weekly
+      expect(find.byKey(const Key('calendar_routine_toggle')), findsOneWidget);
+      expect(find.text('Routine & weekly (2)'), findsOneWidget);
+      expect(find.byKey(const Key('agenda_task_I-1')), findsNothing);
+
+      // Expanding the routine drawer reveals routine tasks
+      await tester.tap(find.byKey(const Key('calendar_routine_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agenda_task_I-1')), findsOneWidget);
+      expect(find.byKey(const Key('agenda_task_I-2')), findsOneWidget);
+
+      // Tapping Day 12 updates the live agenda to highlight the one-off Dentist Appointment
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_12')));
       await tester.pumpAndSettle();
 
-      // Verify zoomed into CalendarDayTimelineView
-      expect(find.byType(CalendarDayTimelineView), findsOneWidget);
-      expect(find.textContaining('March 2026'), findsWidgets);
-      expect(find.byKey(const Key('timeline_task_I-1')), findsOneWidget);
-      expect(find.byKey(const Key('timeline_task_I-2')), findsOneWidget);
-
-      // Verify zoom out back to month view
-      final backButton = find.byKey(const Key('calendar_back_to_month_button'));
-      expect(backButton, findsOneWidget);
-      await tester.tap(backButton);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(CalendarDayTimelineView), findsNothing);
+      expect(find.byKey(const Key('agenda_task_I-3')), findsOneWidget);
+      expect(find.text('Dentist Appointment'), findsOneWidget);
+      // Month grid stays visible
       expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
     },
   );
 
   testWidgets(
-    'toggling task completion checkbox calls complete and uncomplete without dismissing timeline',
+    'inline Agenda/Timeline toggle embeds CalendarDayTimelineView and supports full-screen expand/collapse',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -259,41 +295,82 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Open day 8 timeline of current month
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      await tester.tap(day8Finder.first);
+      // Starts in Agenda mode
+      expect(find.byType(CalendarDayTimelineView), findsNothing);
+
+      // Switch inline toggle to Timeline
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
       await tester.pumpAndSettle();
 
-      // I-2 is pending -> unchecked icon
-      final uncheckedFinder = find.byIcon(Icons.radio_button_unchecked);
+      // Embedded timeline is shown alongside the month grid
+      expect(find.byType(CalendarDayTimelineView), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+      expect(find.byKey(const Key('timeline_task_I-1')), findsOneWidget);
+      expect(find.byKey(const Key('timeline_task_I-2')), findsOneWidget);
+
+      // Expand to full-screen timeline
+      await tester.tap(
+        find.byKey(const Key('calendar_expand_timeline_button')),
+      );
+      await tester.pumpAndSettle();
+
+      final backButton = find.byKey(const Key('calendar_back_to_month_button'));
+      expect(backButton, findsOneWidget);
+
+      // Collapse back to split view
+      await tester.tap(backButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+      expect(find.byType(CalendarDayTimelineView), findsOneWidget);
+
+      // Switch back to Agenda
+      await tester.tap(find.byKey(const Key('calendar_mode_agenda_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarDayTimelineView), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'toggling task completion checkbox in embedded timeline calls complete and uncomplete without leaving timeline',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+
+      final timelineScope = find.byType(CalendarDayTimelineView);
+
+      final uncheckedFinder = find.descendant(
+        of: timelineScope,
+        matching: find.byIcon(Icons.radio_button_unchecked),
+      );
       expect(uncheckedFinder, findsOneWidget);
       await tester.tap(uncheckedFinder);
       await tester.pumpAndSettle();
 
-      // Verify completeTaskInstance called with I-2
       verify(mockTaskRepository.completeTaskInstance('I-2')).called(1);
-
-      // Verify timeline view is STILL open
       expect(find.byType(CalendarDayTimelineView), findsOneWidget);
 
-      // I-1 is completed -> checked circle icon
-      final checkedFinder = find.byIcon(Icons.check_circle);
+      final checkedFinder = find.descendant(
+        of: timelineScope,
+        matching: find.byIcon(Icons.check_circle),
+      );
       expect(checkedFinder, findsOneWidget);
       await tester.tap(checkedFinder);
       await tester.pumpAndSettle();
 
-      // Verify uncompleteTaskInstance called with I-1
       verify(mockTaskRepository.uncompleteTaskInstance('I-1')).called(1);
-
-      // Verify timeline view is STILL open
       expect(find.byType(CalendarDayTimelineView), findsOneWidget);
     },
   );
 
-  testWidgets('tapping FAB jumps/scrolls towards current month', (
+  testWidgets('navigating months and tapping Today returns to current month', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 1200);
@@ -303,44 +380,88 @@ void main() {
     await tester.pumpWidget(createTestWidget());
     await tester.pumpAndSettle();
 
-    final fabFinder = find.byKey(const Key('calendar_jump_to_today_button'));
-    expect(fabFinder, findsOneWidget);
+    expect(find.text('March 2026'), findsOneWidget);
 
-    // Scroll away
-    await tester.drag(find.byType(ListView), const Offset(0, 1000));
+    // Navigate multiple months ahead: March -> April -> May -> June
+    for (int i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('June 2026'), findsOneWidget);
+    expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
+
+    // Tap Today to jump cleanly back across multiple months to March 8, 2026
+    await tester.tap(find.byKey(const Key('calendar_jump_to_today_button')));
     await tester.pumpAndSettle();
 
-    // Tap FAB
-    await tester.tap(fabFinder);
-    await tester.pumpAndSettle();
-
-    // Verify current month (March 2026) is visible
+    expect(find.text('March 2026'), findsOneWidget);
     expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+    final marchCard = tester.widget<CalendarMonthCard>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is CalendarMonthCard &&
+            w.monthDate.year == 2026 &&
+            w.monthDate.month == 3,
+      ),
+    );
+    expect(
+      marchCard.selectedDay,
+      equals(const CivilDay(year: 2026, month: 3, day: 8)),
+    );
   });
 
   testWidgets(
-    'calendar screen list has PageStorageKey and directly renders current month',
+    'calendar month pager directly renders current month and stays synced across tab unmount/remount',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      await tester.pumpWidget(createTestWidget());
-      await tester.pump();
+      final bucket = PageStorageBucket();
+      final showCalendar = ValueNotifier<bool>(true);
+      addTearDown(showCalendar.dispose);
 
-      // Verify ListView has PageStorageKey('calendar_month_list')
-      final listViewFinder = find.byKey(
-        const PageStorageKey('calendar_month_list'),
+      await tester.pumpWidget(
+        PageStorage(
+          bucket: bucket,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: showCalendar,
+            builder: (context, visible, _) => visible
+                ? createTestWidget()
+                : buildTestableWidget(
+                    child: const Scaffold(body: Text('Other')),
+                  ),
+          ),
+        ),
       );
-      expect(listViewFinder, findsOneWidget);
+      await tester.pumpAndSettle();
 
-      // Verify current month (March 2026) is already rendered on first frame
+      expect(find.byKey(const Key('calendar_month_pager')), findsOneWidget);
       expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+
+      // Navigate to May 2026
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('May 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_5')), findsOneWidget);
+
+      // Simulate switching away to another tab (unmounting CalendarScreen) and back
+      showCalendar.value = false;
+      await tester.pumpAndSettle();
+      showCalendar.value = true;
+      await tester.pumpAndSettle();
+
+      // Header, visible month grid, and selectedDay must all remain in sync on March 2026
+      expect(find.text('March 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_5')), findsNothing);
     },
   );
 
   testWidgets(
-    'tapping "+ Add Task" in daily view navigates to CreateTaskScreen',
+    'tapping "+ Add Task" in day pane navigates to CreateTaskScreen',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -349,21 +470,9 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Open day 8 timeline
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      await tester.tap(day8Finder.first);
+      await tester.tap(find.byKey(const Key('calendar_pane_add_task_button')));
       await tester.pumpAndSettle();
 
-      // Tap + button
-      final addFinder = find.byIcon(Icons.add);
-      expect(addFinder, findsOneWidget);
-      await tester.tap(addFinder);
-      await tester.pumpAndSettle();
-
-      // Verify navigated to CreateTaskScreen
       expect(find.byType(CreateTaskScreen), findsOneWidget);
     },
   );
@@ -378,32 +487,17 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Open day 8 timeline (which has skipped and failed instances)
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      await tester.tap(day8Finder.first);
+      // Switch to Timeline on day 8
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
       await tester.pumpAndSettle();
 
-      // Verify Skipped Task and Failed Task are NOT displayed
       expect(find.text('Skipped Task'), findsNothing);
       expect(find.text('Failed Task'), findsNothing);
 
-      // Zoom back out to month view
-      await tester.tap(find.byKey(const Key('calendar_back_to_month_button')));
+      // Tap Day 10 in the month grid (no concrete instance, projected daily task S-1)
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_10')));
       await tester.pumpAndSettle();
 
-      // March 10, 2026 is Tuesday. Daily task S-1 recurs every day.
-      // Day 10 has NO concrete instance in sampleInstances, so it should be projected.
-      final day10Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('10'),
-      );
-      await tester.tap(day10Finder.first);
-      await tester.pumpAndSettle();
-
-      // Verify projected Daily schedule appears with event_repeat icon
       expect(
         find.byKey(const Key('timeline_task_projected_S-1_2026-03-10')),
         findsOneWidget,
@@ -422,19 +516,25 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Open day 8 timeline
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      await tester.tap(day8Finder.first);
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
       await tester.pumpAndSettle();
 
-      // Initially, I-2 is pending (unchecked)
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      final timelineScope = find.byType(CalendarDayTimelineView);
+      expect(
+        find.descendant(
+          of: timelineScope,
+          matching: find.byIcon(Icons.radio_button_unchecked),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: timelineScope,
+          matching: find.byIcon(Icons.check_circle),
+        ),
+        findsOneWidget,
+      );
 
-      // Now stream an updated instances list where I-2 is completed
       final updatedInstances = [
         sampleInstances[0],
         sampleInstances[1].copyWith(
@@ -445,10 +545,20 @@ void main() {
       instancesSubject.add(updatedInstances);
       await tester.pumpAndSettle();
 
-      // Because _monthTaskMapCache invalidates cache when instances change,
-      // timeline rebuild shows both tasks completed (2 check_circle icons).
-      expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
-      expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
+      expect(
+        find.descendant(
+          of: timelineScope,
+          matching: find.byIcon(Icons.check_circle),
+        ),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(
+          of: timelineScope,
+          matching: find.byIcon(Icons.radio_button_unchecked),
+        ),
+        findsNothing,
+      );
     },
   );
 
@@ -477,21 +587,19 @@ void main() {
 
       instancesSubject.add([familyTask]);
 
-      // Pump with user-1 (who completed the task)
       await tester.pumpWidget(
         createTestWidget(currentUser: MockFirebaseUser('user-1')),
       );
       await tester.pumpAndSettle();
 
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
+      // Family task with no rule is highlighted directly in Agenda
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('agenda_task_I-family-1')),
+          matching: find.byIcon(Icons.check_circle),
+        ),
+        findsOneWidget,
       );
-      await tester.tap(day8Finder.first);
-      await tester.pumpAndSettle();
-
-      // For user-1, task should be completed (check_circle)
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
     },
   );
 
@@ -520,21 +628,18 @@ void main() {
 
       instancesSubject.add([familyTask]);
 
-      // Pump with user-2 (who has NOT completed the task)
       await tester.pumpWidget(
         createTestWidget(currentUser: MockFirebaseUser('user-2')),
       );
       await tester.pumpAndSettle();
 
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('agenda_task_I-family-2')),
+          matching: find.byIcon(Icons.radio_button_unchecked),
+        ),
+        findsOneWidget,
       );
-      await tester.tap(day8Finder.first);
-      await tester.pumpAndSettle();
-
-      // For user-2, task should be incomplete (radio_button_unchecked)
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
     },
   );
 
@@ -568,7 +673,6 @@ void main() {
       );
       expect(monthCard.firstDayOfWeek, equals(FirstDayOfWeek.sunday));
 
-      // Now emit updated settings with Monday as first day of week
       settingsSubject.add(
         const UserSettings(
           hoursAvailable: 8.0,
@@ -703,7 +807,7 @@ void main() {
   });
 
   testWidgets(
-    'day bottom sheet on a day with a skipped task instance does not show phantom unclickable recurring chore',
+    'agenda on a day with a skipped task instance does not show phantom unclickable recurring chore',
     (tester) async {
       tester.view.physicalSize = const Size(800, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -727,29 +831,508 @@ void main() {
       await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Tap on day 8 of current month
-      final day8Finder = find.descendant(
-        of: find.byKey(const Key('month_card_2026_3')),
-        matching: find.text('8'),
-      );
-      await tester.tap(day8Finder.first);
+      // Water the Houseplants was skipped on day 8; it must NOT be resurrected
+      expect(find.text('Water the Houseplants'), findsNothing);
+      expect(find.byKey(const Key('calendar_routine_toggle')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'agenda inline completion toggle works, routine card bar reflects routine-only workload, and routine expansion resets on day switch',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      // Day 12 has highlighted Dentist (30m) + projected Daily Water the Houseplants (30m)
+      await tester.pumpWidget(createTestWidget());
       await tester.pumpAndSettle();
 
-      // Water the Houseplants was skipped on day 8; it must NOT be resurrected as a projected chore in bottom sheet
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_12')));
+      await tester.pumpAndSettle();
+
+      // Routine summary bar should only contain routine minutes (30m), NOT the highlighted Dentist task
+      final routineBar = tester.widget<CalendarLabelCapacityBar>(
+        find.byKey(const Key('calendar_routine_capacity_bar')),
+      );
+      expect(routineBar.workload.tasks, hasLength(1));
+      expect(routineBar.workload.totalMinutes, equals(30));
+
+      // Toggle highlighted one-off instance inline from Agenda
+      await tester.tap(find.byKey(const Key('agenda_task_toggle_I-3')));
+      await tester.pumpAndSettle();
+      verify(mockTaskRepository.completeTaskInstance('I-3')).called(1);
+
+      // Expand routine drawer on Day 12
+      await tester.tap(find.byKey(const Key('calendar_routine_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Water the Houseplants'), findsOneWidget);
+
+      // Switch to Day 8 -> routine drawer resets to collapsed
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_8')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('agenda_task_I-1')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'swiping embedded timeline across a month boundary updates month grid and header',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      // Select March 31 and switch to embedded Timeline
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_31')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('March 2026'), findsOneWidget);
+
+      // Swipe timeline left to cross into April 1, 2026
+      await tester.drag(
+        find.byKey(const Key('calendar_day_timeline_pageview')),
+        const Offset(-320, 0),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('April 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_4')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'system back pop collapses expanded full-screen timeline without popping route',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('calendar_expand_timeline_button')),
+      );
+      await tester.pumpAndSettle();
+
       expect(
+        find.byKey(const Key('calendar_back_to_month_button')),
+        findsOneWidget,
+      );
+
+      // Trigger PopScope back handler
+      final popScope = tester.widget<PopScope<dynamic>>(
         find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('Water the Houseplants'),
+          of: find.byType(CalendarScreen),
+          matching: find.byWidgetPredicate((w) => w is PopScope),
         ),
+      );
+      expect(popScope.canPop, isFalse);
+      popScope.onPopInvokedWithResult?.call(false, null);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('calendar_back_to_month_button')),
         findsNothing,
       );
-      expect(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.byIcon(Icons.event_repeat),
-        ),
-        findsNothing,
+      expect(find.byKey(const Key('month_card_2026_3')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'agenda formats interval > 1 monthly/yearly and completion-relative recurrence tags accurately',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final quarterlyTask = TaskSchedule(
+        id: 'S-q',
+        title: 'Quarterly Review',
+        description: '',
+        priority: TaskPriority.high,
+        schedules: [
+          MonthlySchedule(
+            id: 'R-q',
+            scheduleId: 'S-q',
+            startDate: const CivilDay(year: 2026, month: 3, day: 8),
+            interval: 3,
+            dayOfMonth: 8,
+          ),
+        ],
       );
+      final crBiweekly = TaskSchedule(
+        id: 'S-cr14',
+        title: 'Wash Bedding',
+        description: '',
+        priority: TaskPriority.medium,
+        schedules: [
+          DailySchedule(
+            id: 'R-cr14',
+            scheduleId: 'S-cr14',
+            startDate: const CivilDay(year: 2026, month: 3, day: 8),
+            interval: 1,
+            schedulingPolicy: const CompletionRelativePolicy(
+              interval: Duration(days: 14),
+              targetHour: 9,
+              targetMinute: 0,
+            ),
+          ),
+        ],
+      );
+
+      final crMonthly = TaskSchedule(
+        id: 'S-crm',
+        title: 'Replace Water Filter',
+        description: '',
+        priority: TaskPriority.medium,
+        schedules: [
+          MonthlySchedule(
+            id: 'R-crm',
+            scheduleId: 'S-crm',
+            startDate: const CivilDay(year: 2026, month: 3, day: 8),
+            interval: 1,
+            dayOfMonth: 8,
+            schedulingPolicy: const CompletionRelativePolicy(
+              interval: Duration(days: 30),
+              targetHour: 9,
+              targetMinute: 0,
+            ),
+          ),
+        ],
+      );
+
+      tasksSubject.add([quarterlyTask, crBiweekly, crMonthly]);
+      instancesSubject.add([
+        TaskInstance(
+          id: 'I-q',
+          scheduleId: 'S-q',
+          ruleId: 'R-q',
+          title: 'Quarterly Review',
+          description: '',
+          priority: TaskPriority.high,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 9,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 10,
+            minute: 0,
+          ),
+          status: TaskStatus.pending,
+        ),
+        TaskInstance(
+          id: 'I-cr14',
+          scheduleId: 'S-cr14',
+          ruleId: 'R-cr14',
+          title: 'Wash Bedding',
+          description: '',
+          priority: TaskPriority.medium,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 11,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 12,
+            minute: 0,
+          ),
+          status: TaskStatus.pending,
+        ),
+        TaskInstance(
+          id: 'I-crm',
+          scheduleId: 'S-crm',
+          ruleId: 'R-crm',
+          title: 'Replace Water Filter',
+          description: '',
+          priority: TaskPriority.medium,
+          scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+          startRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 13,
+            minute: 0,
+          ),
+          dueRelativeTime: const RelativeTime(
+            dayOffset: 0,
+            hour: 14,
+            minute: 0,
+          ),
+          status: TaskStatus.pending,
+        ),
+      ]);
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Every 3 months'), findsOneWidget);
+      expect(find.textContaining('Every 2 weeks'), findsOneWidget);
+      expect(find.textContaining('Monthly'), findsOneWidget);
+      expect(find.textContaining('Every 30 days'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'renders without RenderFlex overflow on narrow 320px, compact 375x525 @ 1.6x, short landscape, and Spanish 2.0x Timeline',
+    (tester) async {
+      final scenarios =
+          <({Size size, Locale locale, double textScale, bool timeline})>[
+            (
+              size: const Size(320, 640),
+              locale: const Locale('en'),
+              textScale: 1.0,
+              timeline: true,
+            ),
+            (
+              size: const Size(500, 360),
+              locale: const Locale('en'),
+              textScale: 1.0,
+              timeline: false,
+            ),
+            (
+              size: const Size(360, 700),
+              locale: const Locale('es'),
+              textScale: 1.0,
+              timeline: true,
+            ),
+            (
+              size: const Size(400, 800),
+              locale: const Locale('en'),
+              textScale: 1.6,
+              timeline: true,
+            ),
+            (
+              size: const Size(375, 525),
+              locale: const Locale('en'),
+              textScale: 1.6,
+              timeline: true,
+            ),
+            (
+              size: const Size(320, 640),
+              locale: const Locale('es'),
+              textScale: 2.0,
+              timeline: true,
+            ),
+          ];
+
+      for (final s in scenarios) {
+        tester.view.physicalSize = s.size;
+        tester.view.devicePixelRatio = 1.0;
+
+        final firestore = FakeFirebaseFirestore();
+        final familyRepo = FamilyRepository(
+          firestore: firestore,
+          userId: 'user-1',
+          userEmail: 'user1@example.com',
+          userDisplayName: 'Alice',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authRepositoryProvider.overrideWithValue(mockAuthRepository),
+              authStateProvider.overrideWithValue(const AsyncData<User?>(null)),
+              taskRepositoryProvider.overrideWithValue(mockTaskRepository),
+              userSettingsRepositoryProvider.overrideWithValue(
+                mockUserSettingsRepository,
+              ),
+              userSettingsProvider.overrideWith(
+                (ref) => settingsSubject.stream,
+              ),
+              familyRepositoryProvider.overrideWithValue(familyRepo),
+              subscriptionServiceProvider.overrideWith(
+                (ref) => FakeSubscriptionService(ref, SubscriptionTier.family),
+              ),
+            ],
+            child: buildTestableWidget(
+              locale: s.locale,
+              child: MediaQuery(
+                data: MediaQueryData(
+                  size: s.size,
+                  textScaler: TextScaler.linear(s.textScale),
+                ),
+                child: const Scaffold(body: CalendarScreen()),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        if (s.timeline) {
+          await tester.tap(
+            find.byKey(const Key('calendar_mode_timeline_button')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        expect(tester.takeException(), isNull);
+      }
+      addTearDown(() => tester.view.resetPhysicalSize());
+    },
+  );
+
+  testWidgets(
+    'resizing across 640px width and 620px height breakpoints preserves visible non-current month',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      // Navigate 3 months ahead: March -> June 2026
+      for (int i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const Key('calendar_next_month_button')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
+
+      // Resize across 640px width breakpoint (vertical -> horizontal split)
+      tester.view.physicalSize = const Size(900, 600);
+      await tester.pumpAndSettle();
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsNothing);
+
+      // Resize back to narrow compact height (< 620px)
+      tester.view.physicalSize = const Size(420, 500);
+      await tester.pumpAndSettle();
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsNothing);
+
+      // Resize back to tall portrait (>= 620px)
+      tester.view.physicalSize = const Size(420, 800);
+      await tester.pumpAndSettle();
+      expect(find.text('June 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_6')), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_3')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'rapid double-tap on next month button advances two months without dropping taps',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      expect(find.text('March 2026'), findsOneWidget);
+
+      final nextBtn = find.byKey(const Key('calendar_next_month_button'));
+      await tester.tap(nextBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(nextBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('May 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_5')), findsOneWidget);
+    },
+  );
+
+  testWidgets('tapping an agenda task card opens CalendarTaskDetailsSheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final schedule = TaskSchedule(
+      id: 'S-doc',
+      title: 'Dentist Appointment',
+      description: 'Annual cleaning',
+      priority: TaskPriority.high,
+      schedules: [
+        OneOffSchedule(
+          id: 'R-doc',
+          scheduleId: 'S-doc',
+          date: const CivilDay(year: 2026, month: 3, day: 8),
+        ),
+      ],
+    );
+    tasksSubject.add([schedule]);
+    instancesSubject.add([
+      TaskInstance(
+        id: 'I-doc',
+        scheduleId: 'S-doc',
+        ruleId: 'R-doc',
+        title: 'Dentist Appointment',
+        description: 'Annual cleaning',
+        priority: TaskPriority.high,
+        scheduledDate: const CivilDay(year: 2026, month: 3, day: 8),
+        startRelativeTime: const RelativeTime(
+          dayOffset: 0,
+          hour: 10,
+          minute: 0,
+        ),
+        dueRelativeTime: const RelativeTime(dayOffset: 0, hour: 11, minute: 0),
+        status: TaskStatus.pending,
+      ),
+    ]);
+
+    await tester.pumpWidget(createTestWidget());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Dentist Appointment'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CalendarTaskDetailsSheet), findsOneWidget);
+    expect(find.text('Annual cleaning'), findsOneWidget);
+  });
+
+  testWidgets(
+    'crossing a month boundary in expanded full-screen timeline syncs month grid on collapse',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createTestWidget());
+      await tester.pumpAndSettle();
+
+      // Select March 31, 2026
+      await tester.tap(find.byKey(const Key('calendar_day_2026_3_31')));
+      await tester.pumpAndSettle();
+
+      // Switch to Timeline and expand full-screen
+      await tester.tap(find.byKey(const Key('calendar_mode_timeline_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('calendar_expand_timeline_button')),
+      );
+      await tester.pumpAndSettle();
+
+      // Advance 1 day inside expanded full-screen timeline (Mar 31 -> Apr 1)
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CalendarDayTimelineView),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Collapse back to split month view
+      await tester.tap(find.byKey(const Key('calendar_back_to_month_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('April 2026'), findsOneWidget);
+      expect(find.byKey(const Key('month_card_2026_4')), findsOneWidget);
     },
   );
 }

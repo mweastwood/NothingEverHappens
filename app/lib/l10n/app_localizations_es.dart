@@ -64,6 +64,39 @@ class AppLocalizationsEs extends AppLocalizations {
   String get calendarNextDay => 'Día siguiente';
 
   @override
+  String get calendarPreviousMonth => 'Mes anterior';
+
+  @override
+  String get calendarNextMonth => 'Mes siguiente';
+
+  @override
+  String get calendarAgendaView => 'Agenda';
+
+  @override
+  String get calendarTimelineView => 'Línea de tiempo';
+
+  @override
+  String get calendarHighlightedSection => 'Destacadas';
+
+  @override
+  String calendarRoutineSectionCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rutina y semanales ($count)',
+      one: 'Rutina y semanales (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get calendarNoHighlightedTasks =>
+      'No hay tareas únicas ni poco frecuentes';
+
+  @override
+  String get calendarExpandTimeline => 'Expandir línea de tiempo';
+
+  @override
   String tasksForDate(String date) {
     return 'Tareas para $date';
   }
