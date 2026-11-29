@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:io' show Platform;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -14,68 +14,123 @@ import 'firebase_options_dev.dart' as dev;
 import 'firebase_options_prod.dart' as prod;
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'logic/app_logger.dart';
 import 'logic/crashlytics_service.dart';
+import 'logic/error_handler.dart';
 import 'logic/auth_repository.dart';
 import 'logic/unified_task_repository.dart';
 import 'logic/task_sync_service.dart';
 import 'logic/notification_service.dart';
 import 'l10n/app_localizations.dart';
 import 'logic/l10n_extension.dart';
+import 'logic/hive_isolate_coordinator.dart';
 import 'logic/hive_local_data_source.dart';
 import 'logic/telemetry_service.dart';
 import 'logic/remote_config_service.dart';
 import 'logic/utils/app_version.dart';
 
+AppLifecycleListener? _foregroundLifecycleListener;
+
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
-    final hiveDataSource = HiveLocalDataSource();
-    await hiveDataSource.init();
 
-    final envName = hiveDataSource.getAppEnvironment();
-    final isProd = envName == AppEnvironment.prod.name;
-    AppConfig.environment = isProd ? AppEnvironment.prod : AppEnvironment.dev;
-
-    if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp(
-        options: isProd
-            ? prod.DefaultFirebaseOptions.currentPlatform
-            : dev.DefaultFirebaseOptions.currentPlatform,
-      );
+    // Never open Hive boxes in a background isolate while a live foreground UI
+    // isolate is active in the same process—Hive's POSIX fcntl file lock is
+    // per-process, so concurrent isolates corrupt/close each other's box FDs.
+    if (await HiveIsolateCoordinator.isForegroundIsolateActive()) {
+      return true;
     }
 
-    final currentUser = fb_auth.FirebaseAuth.instance.currentUser;
-    if (currentUser != null) {
-      final isActivePremium = hiveDataSource.getIsActivePremium() ?? false;
-      final syncService = TaskSyncService(
-        firestore: FirebaseFirestore.instance,
-        localDataSource: hiveDataSource,
-        userId: currentUser.uid,
-        isActivePremium: isActivePremium,
-      );
-      final notificationService = PlatformNotificationService();
-      final repo = UnifiedTaskRepository(
-        localDataSource: hiveDataSource,
-        syncService: syncService,
-        userId: currentUser.uid,
-        firestore: FirebaseFirestore.instance,
-        notificationService: notificationService,
-      );
-      try {
-        await repo.triggerMissedPolicyProcessing(evaluateFamilyTasks: false);
-        await syncService.sync();
-        if (syncService.isSyncing) {
-          await syncService.isSyncingStream.firstWhere((syncing) => !syncing);
-        }
-      } finally {
-        repo.dispose();
-        syncService.dispose();
-        await notificationService.dispose();
-        await hiveDataSource.dispose();
+    var foregroundRequested = false;
+    final cancelCompleter = Completer<void>();
+    final acquired =
+        await HiveIsolateCoordinator.tryAcquireBackgroundWorkerBusy(
+          onForegroundRequested: () {
+            foregroundRequested = true;
+            if (!cancelCompleter.isCompleted) {
+              cancelCompleter.complete();
+            }
+          },
+        );
+    if (!acquired) {
+      return true;
+    }
+
+    if (foregroundRequested ||
+        await HiveIsolateCoordinator.isForegroundIsolateActive()) {
+      HiveIsolateCoordinator.clearBackgroundWorkerBusy();
+      return true;
+    }
+
+    final hiveDataSource = HiveLocalDataSource();
+    try {
+      if (foregroundRequested) return true;
+      await hiveDataSource.init();
+      if (foregroundRequested) return true;
+
+      final envName = hiveDataSource.getAppEnvironment();
+      final isProd = envName == AppEnvironment.prod.name;
+      AppConfig.environment = isProd ? AppEnvironment.prod : AppEnvironment.dev;
+
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: isProd
+              ? prod.DefaultFirebaseOptions.currentPlatform
+              : dev.DefaultFirebaseOptions.currentPlatform,
+        );
       }
-    } else {
-      await hiveDataSource.dispose();
+      if (foregroundRequested) return true;
+
+      final currentUser = fb_auth.FirebaseAuth.instance.currentUser;
+      if (currentUser != null && !foregroundRequested) {
+        final isActivePremium = hiveDataSource.getIsActivePremium() ?? false;
+        final syncService = TaskSyncService(
+          firestore: FirebaseFirestore.instance,
+          localDataSource: hiveDataSource,
+          userId: currentUser.uid,
+          isActivePremium: isActivePremium,
+        );
+        final notificationService = PlatformNotificationService();
+        final repo = UnifiedTaskRepository(
+          localDataSource: hiveDataSource,
+          syncService: syncService,
+          userId: currentUser.uid,
+          firestore: FirebaseFirestore.instance,
+          notificationService: notificationService,
+        );
+        try {
+          if (!foregroundRequested) {
+            await repo.triggerMissedPolicyProcessing(
+              evaluateFamilyTasks: false,
+            );
+          }
+          if (!foregroundRequested) {
+            final syncFuture =
+                () async {
+                  await syncService.sync();
+                  if (syncService.isSyncing) {
+                    await syncService.isSyncingStream.firstWhere(
+                      (syncing) => !syncing,
+                    );
+                  }
+                }().catchError((Object e) {
+                  debugPrint('Workmanager background sync error: $e');
+                });
+            await Future.any<void>([syncFuture, cancelCompleter.future]);
+          }
+        } finally {
+          repo.dispose();
+          syncService.dispose();
+          await notificationService.dispose();
+        }
+      }
+    } catch (e) {
+      debugPrint('Workmanager background task error: $e');
+    } finally {
+      await hiveDataSource.dispose(closeBoxes: true);
+      HiveIsolateCoordinator.clearBackgroundWorkerBusy();
     }
 
     return true;
@@ -109,6 +164,16 @@ Future<void> bootstrapApp({
   }
 
   AppConfig.environment = environment;
+
+  HiveIsolateCoordinator.registerForegroundIsolate();
+  if (!kIsWeb) {
+    _foregroundLifecycleListener?.dispose();
+    _foregroundLifecycleListener = AppLifecycleListener(
+      onDetach: HiveIsolateCoordinator.unregisterForegroundIsolate,
+      onResume: HiveIsolateCoordinator.registerForegroundIsolate,
+    );
+  }
+  await HiveIsolateCoordinator.waitForBackgroundWorkerToFinish();
 
   final hiveDataSource = HiveLocalDataSource();
   try {
@@ -196,6 +261,11 @@ void mainCommon(
           hiveLocalDataSourceProvider.overrideWithValue(hiveDataSource),
         ],
       );
+
+  hiveDataSource.attachObservability(
+    errorHandler: providerContainer.read(errorHandlerProvider),
+    logger: providerContainer.read(appLoggerProvider),
+  );
 
   setupGlobalErrorHandlers(providerContainer);
 

@@ -106,11 +106,27 @@ class PlatformNotificationService implements NotificationService {
   @visibleForTesting
   Map<String, List<Timer>> get webTimers => Map.unmodifiable(_webTimers);
 
+  Box<dynamic>? _resolveNotificationIdsBox() {
+    final current = _notificationIdsBox;
+    if (current != null && current.isOpen) {
+      return current;
+    }
+    try {
+      if (Hive.isBoxOpen(notificationIdsBoxName)) {
+        _notificationIdsBox = Hive.box<dynamic>(notificationIdsBoxName);
+        return _notificationIdsBox;
+      }
+    } catch (_) {}
+    _notificationIdsBox = null;
+    return null;
+  }
+
   void _loadTrackedNotificationIds() {
-    if (_notificationIdsBox != null && _notificationIdsBox!.isOpen) {
+    final box = _resolveNotificationIdsBox();
+    if (box != null && box.isOpen) {
       try {
-        for (final key in _notificationIdsBox!.keys) {
-          final raw = _notificationIdsBox!.get(key);
+        for (final key in box.keys) {
+          final raw = box.get(key);
           if (raw != null) {
             final list = (raw as List).map((e) => (e as num).toInt()).toList();
             _scheduledNotificationIds[key.toString()] = list;
@@ -152,21 +168,24 @@ class PlatformNotificationService implements NotificationService {
   }
 
   Future<void> _initialize() async {
+    if (_isDisposed || _runId != _currentRunId) return;
+
     if (_isWeb) {
-      if (_isDisposed || _runId != _currentRunId) return;
       requestWebNotificationPermission();
       _isInitialized = true;
       return;
     }
 
     try {
-      if (_notificationIdsBox == null) {
+      if (_notificationIdsBox == null || !_notificationIdsBox!.isOpen) {
         try {
+          if (_isDisposed || _runId != _currentRunId) return;
           if (Hive.isBoxOpen(notificationIdsBoxName)) {
             _notificationIdsBox = Hive.box(notificationIdsBoxName);
           } else {
             _notificationIdsBox = await _openNotificationIdsBox();
           }
+          if (_isDisposed || _runId != _currentRunId) return;
           _loadTrackedNotificationIds();
         } catch (e) {
           debugPrint(
@@ -174,6 +193,8 @@ class PlatformNotificationService implements NotificationService {
           );
         }
       }
+
+      if (_isDisposed || _runId != _currentRunId) return;
 
       tz.initializeTimeZones();
       try {
@@ -208,6 +229,7 @@ class PlatformNotificationService implements NotificationService {
       final initialized = await _plugin.initialize(
         settings: initializationSettings,
       );
+      if (_isDisposed || _runId != _currentRunId) return;
       _isInitialized = initialized ?? true;
 
       if (Platform.isAndroid) {
@@ -349,9 +371,10 @@ class PlatformNotificationService implements NotificationService {
 
     if (!_isWeb && notifIds.isNotEmpty) {
       _scheduledNotificationIds[task.id] = notifIds;
-      if (_notificationIdsBox != null && _notificationIdsBox!.isOpen) {
+      final box = _resolveNotificationIdsBox();
+      if (box != null && box.isOpen) {
         try {
-          await _notificationIdsBox!.put(task.id, notifIds);
+          await box.put(task.id, notifIds);
         } catch (e) {
           debugPrint('Failed to persist notification IDs to Hive: $e');
         }
@@ -379,11 +402,10 @@ class PlatformNotificationService implements NotificationService {
       }
     } else {
       List<int>? trackedIds = _scheduledNotificationIds[taskId];
-      if (trackedIds == null &&
-          _notificationIdsBox != null &&
-          _notificationIdsBox!.isOpen) {
+      final readBox = _resolveNotificationIdsBox();
+      if (trackedIds == null && readBox != null && readBox.isOpen) {
         try {
-          final raw = _notificationIdsBox!.get(taskId);
+          final raw = readBox.get(taskId);
           if (raw != null) {
             trackedIds = (raw as List).map((e) => (e as num).toInt()).toList();
           }
@@ -415,9 +437,10 @@ class PlatformNotificationService implements NotificationService {
       }
 
       _scheduledNotificationIds.remove(taskId);
-      if (_notificationIdsBox != null && _notificationIdsBox!.isOpen) {
+      final writeBox = _resolveNotificationIdsBox();
+      if (writeBox != null && writeBox.isOpen) {
         try {
-          await _notificationIdsBox!.delete(taskId);
+          await writeBox.delete(taskId);
         } catch (e) {
           // Ignore
         }
@@ -443,9 +466,10 @@ class PlatformNotificationService implements NotificationService {
       _webTimers.clear();
     } else {
       _scheduledNotificationIds.clear();
-      if (_notificationIdsBox != null && _notificationIdsBox!.isOpen) {
+      final box = _resolveNotificationIdsBox();
+      if (box != null && box.isOpen) {
         try {
-          await _notificationIdsBox!.clear();
+          await box.clear();
         } catch (e) {
           // Ignore
         }
@@ -558,6 +582,13 @@ class PlatformNotificationService implements NotificationService {
       }
     }
     _webTimers.clear();
+    final initFuture = _initFuture;
+    if (initFuture != null) {
+      try {
+        await initFuture;
+      } catch (_) {}
+    }
+    _notificationIdsBox = null;
   }
 }
 

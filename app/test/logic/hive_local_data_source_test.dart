@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -753,4 +754,389 @@ void main() {
       await reloadedDataSource.dispose();
     },
   );
+
+  test(
+    'recovers automatically when syncMetaBox throws FileSystemException: File closed',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+
+      // Simulate a StorageBackendVm whose underlying RandomAccessFile was
+      // closed mid-compaction while Box.isOpen still reports true.
+      final brokenBox = _ClosedFileFakeBox(
+        '/data/user/0/com.mweastwood.nothing_ever_happens/app_flutter/syncmetabox.hive',
+      );
+      ds.setSyncMetaBoxForTesting(brokenBox);
+
+      // Should not throw; should report non-fatally, reopen syncMetaBox, and
+      // persist both values cleanly on retry.
+      await ds.setIsActivePremium(true);
+      await ds.markDirty('S-recovered-1');
+
+      expect(brokenBox.closeCalled, isTrue);
+      expect(errorHandler.history, isNotEmpty);
+      expect(errorHandler.history.first.error, isA<FileSystemException>());
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(ds.getDirtyTaskIds(), contains('S-recovered-1'));
+
+      // Verify data actually persisted to the reopened on-disk Hive box.
+      final boxOnDisk = Hive.box<Map>('syncMetaBox');
+      expect(boxOnDisk.get('is_active_premium'), equals({'value': true}));
+      expect(
+        (boxOnDisk.get('dirty_tasks')?['list'] as List?),
+        contains('S-recovered-1'),
+      );
+
+      await ds.dispose();
+    },
+  );
+
+  test(
+    'degrades gracefully to in-memory _memMeta when syncMetaBox reopen also fails',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+
+      const fakePath =
+          '/data/user/0/com.mweastwood.nothing_ever_happens/app_flutter/syncmetabox.hive';
+      ds.setSyncMetaBoxForTesting(_ClosedFileFakeBox(fakePath));
+      ds.boxOpenerOverride = (_) async =>
+          throw const FileSystemException('File closed', fakePath);
+
+      await ds.setIsActivePremium(true);
+      await ds.markDirty('S-mem-only');
+      final launchCount = await ds.incrementAppLaunchCount();
+
+      expect(errorHandler.history, isNotEmpty);
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(ds.getDirtyTaskIds(), contains('S-mem-only'));
+      expect(launchCount, equals(1));
+      expect(ds.getAppLaunchCount(), equals(1));
+
+      await ds.dispose();
+    },
+  );
+
+  test(
+    'serializes concurrent syncMetaBox writes without losing counter or dirty-list updates',
+    () async {
+      await Future.wait([
+        for (int i = 0; i < 10; i++) dataSource.incrementAppLaunchCount(),
+        for (int i = 0; i < 10; i++) dataSource.markDirty('S-concurrent-$i'),
+        dataSource.setIsActivePremium(true),
+      ]);
+
+      expect(dataSource.getAppLaunchCount(), equals(10));
+      expect(dataSource.getIsActivePremium(), isTrue);
+      final dirty = dataSource.getDirtyTaskIds();
+      expect(dirty.length, equals(10));
+      for (int i = 0; i < 10; i++) {
+        expect(dirty, contains('S-concurrent-$i'));
+      }
+    },
+  );
+
+  test(
+    'dispose(closeBoxes: true) closes all Hive boxes cleanly for headless workers',
+    () async {
+      expect(Hive.isBoxOpen('tasksBox'), isTrue);
+      expect(Hive.isBoxOpen('instancesBox'), isTrue);
+      expect(Hive.isBoxOpen('syncMetaBox'), isTrue);
+      expect(Hive.isBoxOpen('settingsBox'), isTrue);
+      expect(Hive.isBoxOpen('recipesBox'), isTrue);
+      expect(Hive.isBoxOpen('notificationIdsBox'), isTrue);
+
+      await dataSource.dispose(closeBoxes: true);
+
+      expect(Hive.isBoxOpen('tasksBox'), isFalse);
+      expect(Hive.isBoxOpen('instancesBox'), isFalse);
+      expect(Hive.isBoxOpen('syncMetaBox'), isFalse);
+      expect(Hive.isBoxOpen('settingsBox'), isFalse);
+      expect(Hive.isBoxOpen('recipesBox'), isFalse);
+      expect(Hive.isBoxOpen('notificationIdsBox'), isFalse);
+    },
+  );
+
+  test(
+    're-hydrates full in-memory syncMetaBox and tasksBox snapshots when recovery recreates corrupted boxes clean on disk',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+
+      // Seed multiple keys in both syncMetaBox and tasksBox.
+      await ds.setAppEnvironment('prod');
+      await ds.setActiveUserId('user-42');
+      await ds.setMigrationCompleted(true);
+      await ds.markDirty('S-preexisting-1');
+      await ds.incrementAppLaunchCount();
+
+      final task1 = TaskSchedule(
+        id: 'S-preexisting-1',
+        title: 'Preexisting Task 1',
+        description: 'Must survive clean recreate',
+        schedules: const [],
+        updatedAt: DateTime.utc(2026, 11, 1, 10, 0),
+      );
+      final task2 = TaskSchedule(
+        id: 'S-preexisting-2',
+        title: 'Preexisting Task 2',
+        description: 'Must also survive clean recreate',
+        schedules: const [],
+        updatedAt: DateTime.utc(2026, 11, 1, 11, 0),
+      );
+      await ds.saveTasks([task1, task2]);
+
+      // Close real boxes on disk, then corrupt the .hive files and inject
+      // closed-file fakes so _recoverBox -> _openBoxSafely fails the first
+      // real Hive.openBox call, deletes the corrupted box from disk, creates a
+      // brand-new empty box, and must re-hydrate the full in-memory snapshot.
+      await Hive.box<Map>('syncMetaBox').close();
+      await Hive.box<Map>('tasksBox').close();
+
+      await File(
+        '${tempDir.path}/syncmetabox.hive',
+      ).writeAsBytes(List<int>.filled(64, 0xFF));
+      await File(
+        '${tempDir.path}/tasksbox.hive',
+      ).writeAsBytes(List<int>.filled(64, 0xFF));
+
+      ds.setSyncMetaBoxForTesting(
+        _ClosedFileFakeBox('${tempDir.path}/syncmetabox.hive'),
+      );
+      ds.setTasksBoxForTesting(
+        _ClosedFileFakeBox('${tempDir.path}/tasksbox.hive'),
+      );
+
+      // Trigger one write on each box.
+      await ds.setIsActivePremium(true);
+      final task3 = TaskSchedule(
+        id: 'S-after-recreate',
+        title: 'Task After Recreate',
+        description: 'New task',
+        schedules: const [],
+        updatedAt: DateTime.utc(2026, 11, 1, 12, 0),
+      );
+      await ds.saveTask(task3);
+
+      // Verify in-memory state preserved every pre-existing key.
+      expect(ds.getAppEnvironment(), equals('prod'));
+      expect(ds.getActiveUserId(), equals('user-42'));
+      expect(ds.isMigrationCompleted(), isTrue);
+      expect(ds.getDirtyTaskIds(), contains('S-preexisting-1'));
+      expect(ds.getAppLaunchCount(), equals(1));
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(
+        ds.getTasks().map((t) => t.id),
+        containsAll(['S-preexisting-1', 'S-preexisting-2', 'S-after-recreate']),
+      );
+
+      // Close boxes and reload from disk in a brand-new HiveLocalDataSource to
+      // prove re-hydration actually persisted to disk!
+      await ds.dispose(closeBoxes: true);
+      final reloaded = HiveLocalDataSource();
+      await reloaded.init();
+      addTearDown(reloaded.dispose);
+
+      expect(reloaded.getAppEnvironment(), equals('prod'));
+      expect(reloaded.getActiveUserId(), equals('user-42'));
+      expect(reloaded.isMigrationCompleted(), isTrue);
+      expect(reloaded.getDirtyTaskIds(), contains('S-preexisting-1'));
+      expect(reloaded.getAppLaunchCount(), equals(1));
+      expect(reloaded.getIsActivePremium(), isTrue);
+      expect(
+        reloaded.getTasks().map((t) => t.id),
+        containsAll(['S-preexisting-1', 'S-preexisting-2', 'S-after-recreate']),
+      );
+    },
+  );
+
+  test(
+    'serializes concurrent tasksBox writes during recovery without dropping writes or duplicating watchers',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+      addTearDown(ds.dispose);
+
+      // Replace real tasksBox with a failing fake while real tasksBox is closed.
+      await Hive.box<Map>('tasksBox').close();
+      ds.setTasksBoxForTesting(
+        _ClosedFileFakeBox('${tempDir.path}/tasksbox.hive'),
+      );
+
+      final tasks = [
+        for (var i = 0; i < 4; i++)
+          TaskSchedule(
+            id: 'S-conc-rec-$i',
+            title: 'Concurrent Task $i',
+            description: 'Desc',
+            schedules: const [],
+            updatedAt: DateTime.utc(2026, 11, 2, 10, i),
+          ),
+      ];
+
+      await Future.wait(tasks.map(ds.saveTask));
+
+      // All 4 tasks must be present both in memory and on disk.
+      expect(
+        ds.getTasks().map((t) => t.id),
+        containsAll([for (var i = 0; i < 4; i++) 'S-conc-rec-$i']),
+      );
+      final diskTasksBox = Hive.box<Map>('tasksBox');
+      for (var i = 0; i < 4; i++) {
+        expect(diskTasksBox.containsKey('S-conc-rec-$i'), isTrue);
+      }
+
+      // Verify exactly one watcher is attached by counting stream emissions on
+      // a single external box put (skipping BehaviorSubject's seeded value).
+      var externalEmissions = 0;
+      final sub = ds.watchTasks().skip(1).listen((_) => externalEmissions++);
+      addTearDown(sub.cancel);
+
+      await diskTasksBox.put('S-external-check', {
+        'id': 'S-external-check',
+        'title': 'External Check',
+        'description': '',
+        'schedules': <dynamic>[],
+        'updatedAt': DateTime.utc(2026, 11, 2, 12, 0).toIso8601String(),
+      });
+      await pumpEventQueue();
+
+      expect(externalEmissions, equals(1));
+    },
+  );
+
+  test(
+    'closes reopened box cleanly when retry write also fails so no handle leaks',
+    () async {
+      final errorHandler = ErrorHandler();
+      final ds = HiveLocalDataSource(errorHandler: errorHandler);
+      await ds.init();
+      addTearDown(ds.dispose);
+
+      final firstBroken = _ClosedFileFakeBox(
+        '${tempDir.path}/syncmetabox.hive',
+      );
+      final secondBroken = _ClosedFileFakeBox(
+        '${tempDir.path}/syncmetabox.hive',
+      );
+      ds.setSyncMetaBoxForTesting(firstBroken);
+      ds.boxOpenerOverride = (_) async => secondBroken;
+
+      await ds.setIsActivePremium(true);
+
+      expect(firstBroken.closeCalled, isTrue);
+      expect(secondBroken.closeCalled, isTrue);
+      expect(ds.getIsActivePremium(), isTrue);
+      expect(errorHandler.history.length, greaterThanOrEqualTo(2));
+    },
+  );
+
+  test(
+    'dispose(closeBoxes: true) waits for in-flight recovery and closes newly opened box',
+    () async {
+      final ds = HiveLocalDataSource();
+      await ds.init();
+
+      await Hive.box<Map>('syncMetaBox').close();
+      ds.setSyncMetaBoxForTesting(
+        _ClosedFileFakeBox('${tempDir.path}/syncmetabox.hive'),
+      );
+
+      final openGate = Completer<void>();
+      ds.boxOpenerOverride = (boxName) async {
+        await openGate.future;
+        return Hive.openBox<Map>(boxName);
+      };
+
+      final writeFuture = ds.setIsActivePremium(true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final disposeFuture = ds.dispose(closeBoxes: true);
+      openGate.complete();
+
+      await Future.wait([writeFuture, disposeFuture]);
+
+      expect(Hive.isBoxOpen('syncMetaBox'), isFalse);
+      expect(Hive.isBoxOpen('tasksBox'), isFalse);
+    },
+  );
+
+  test(
+    'attachObservability wires ErrorHandler and AppLogger after construction',
+    () async {
+      final ds = HiveLocalDataSource();
+      await ds.init();
+      addTearDown(ds.dispose);
+
+      final errorHandler = ErrorHandler();
+      final logger = AppLogger();
+      ds.attachObservability(errorHandler: errorHandler, logger: logger);
+
+      ds.setSyncMetaBoxForTesting(
+        _ClosedFileFakeBox('${tempDir.path}/syncmetabox.hive'),
+      );
+      await ds.setIsActivePremium(true);
+
+      expect(errorHandler.history, isNotEmpty);
+      expect(
+        logger.getEvents().any(
+          (e) => e.level == LogLevel.error && e.category == 'hive',
+        ),
+        isTrue,
+      );
+    },
+  );
+}
+
+class _ClosedFileFakeBox extends Fake implements Box<Map> {
+  final String _path;
+  bool _open = true;
+  bool closeCalled = false;
+
+  _ClosedFileFakeBox(this._path);
+
+  @override
+  bool get isOpen => _open;
+
+  @override
+  bool get isEmpty => true;
+
+  @override
+  Map? get(dynamic key, {Map? defaultValue}) => defaultValue;
+
+  @override
+  Future<void> put(dynamic key, Map value) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> putAll(Map<dynamic, Map> entries) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> delete(dynamic key) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> deleteAll(Iterable<dynamic> keys) async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<int> clear() async {
+    throw FileSystemException('File closed', _path);
+  }
+
+  @override
+  Future<void> close() async {
+    closeCalled = true;
+    _open = false;
+    throw FileSystemException('File closed', _path);
+  }
 }

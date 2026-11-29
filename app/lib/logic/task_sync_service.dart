@@ -25,9 +25,23 @@ final taskSyncServiceProvider = Provider<TaskSyncService>((ref) {
   final user = ref.watch(authStateProvider).value;
   final subscriptionState = ref.watch(subscriptionServiceProvider);
 
-  if (subscriptionState.isResolved) {
+  if (subscriptionState.isResolved &&
+      localDataSource.getIsActivePremium() !=
+          subscriptionState.isActivePremium) {
+    final errorHandler = ref.read(errorHandlerProvider);
+    final logger = ref.read(appLoggerProvider);
     unawaited(
-      localDataSource.setIsActivePremium(subscriptionState.isActivePremium),
+      localDataSource
+          .setIsActivePremium(subscriptionState.isActivePremium)
+          .catchError((Object e, StackTrace st) {
+            errorHandler.report(e, stackTrace: st);
+            logger.error(
+              'hive',
+              'Failed to persist isActivePremium flag',
+              error: e,
+              stackTrace: st,
+            );
+          }),
     );
   }
 
