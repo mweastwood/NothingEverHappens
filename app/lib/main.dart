@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:io' show Platform;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -14,7 +14,9 @@ import 'firebase_options_dev.dart' as dev;
 import 'firebase_options_prod.dart' as prod;
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'logic/app_logger.dart';
 import 'logic/crashlytics_service.dart';
+import 'logic/error_handler.dart';
 import 'logic/auth_repository.dart';
 import 'logic/unified_task_repository.dart';
 import 'logic/task_sync_service.dart';
@@ -27,26 +29,46 @@ import 'logic/telemetry_service.dart';
 import 'logic/remote_config_service.dart';
 import 'logic/utils/app_version.dart';
 
+AppLifecycleListener? _foregroundLifecycleListener;
+
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
 
-    // Never open Hive boxes in a background isolate while the foreground UI
+    // Never open Hive boxes in a background isolate while a live foreground UI
     // isolate is active in the same process—Hive's POSIX fcntl file lock is
     // per-process, so concurrent isolates corrupt/close each other's box FDs.
-    if (HiveIsolateCoordinator.isForegroundIsolateActive()) {
+    if (await HiveIsolateCoordinator.isForegroundIsolateActive()) {
       return true;
     }
-    HiveIsolateCoordinator.markBackgroundWorkerBusy();
-    if (HiveIsolateCoordinator.isForegroundIsolateActive()) {
+
+    var foregroundRequested = false;
+    final cancelCompleter = Completer<void>();
+    final acquired =
+        await HiveIsolateCoordinator.tryAcquireBackgroundWorkerBusy(
+          onForegroundRequested: () {
+            foregroundRequested = true;
+            if (!cancelCompleter.isCompleted) {
+              cancelCompleter.complete();
+            }
+          },
+        );
+    if (!acquired) {
+      return true;
+    }
+
+    if (foregroundRequested ||
+        await HiveIsolateCoordinator.isForegroundIsolateActive()) {
       HiveIsolateCoordinator.clearBackgroundWorkerBusy();
       return true;
     }
 
     final hiveDataSource = HiveLocalDataSource();
     try {
+      if (foregroundRequested) return true;
       await hiveDataSource.init();
+      if (foregroundRequested) return true;
 
       final envName = hiveDataSource.getAppEnvironment();
       final isProd = envName == AppEnvironment.prod.name;
@@ -59,9 +81,10 @@ void callbackDispatcher() {
               : dev.DefaultFirebaseOptions.currentPlatform,
         );
       }
+      if (foregroundRequested) return true;
 
       final currentUser = fb_auth.FirebaseAuth.instance.currentUser;
-      if (currentUser != null) {
+      if (currentUser != null && !foregroundRequested) {
         final isActivePremium = hiveDataSource.getIsActivePremium() ?? false;
         final syncService = TaskSyncService(
           firestore: FirebaseFirestore.instance,
@@ -78,10 +101,24 @@ void callbackDispatcher() {
           notificationService: notificationService,
         );
         try {
-          await repo.triggerMissedPolicyProcessing(evaluateFamilyTasks: false);
-          await syncService.sync();
-          if (syncService.isSyncing) {
-            await syncService.isSyncingStream.firstWhere((syncing) => !syncing);
+          if (!foregroundRequested) {
+            await repo.triggerMissedPolicyProcessing(
+              evaluateFamilyTasks: false,
+            );
+          }
+          if (!foregroundRequested) {
+            final syncFuture =
+                () async {
+                  await syncService.sync();
+                  if (syncService.isSyncing) {
+                    await syncService.isSyncingStream.firstWhere(
+                      (syncing) => !syncing,
+                    );
+                  }
+                }().catchError((Object e) {
+                  debugPrint('Workmanager background sync error: $e');
+                });
+            await Future.any<void>([syncFuture, cancelCompleter.future]);
           }
         } finally {
           repo.dispose();
@@ -129,6 +166,13 @@ Future<void> bootstrapApp({
   AppConfig.environment = environment;
 
   HiveIsolateCoordinator.registerForegroundIsolate();
+  if (!kIsWeb) {
+    _foregroundLifecycleListener?.dispose();
+    _foregroundLifecycleListener = AppLifecycleListener(
+      onDetach: HiveIsolateCoordinator.unregisterForegroundIsolate,
+      onResume: HiveIsolateCoordinator.registerForegroundIsolate,
+    );
+  }
   await HiveIsolateCoordinator.waitForBackgroundWorkerToFinish();
 
   final hiveDataSource = HiveLocalDataSource();
@@ -217,6 +261,11 @@ void mainCommon(
           hiveLocalDataSourceProvider.overrideWithValue(hiveDataSource),
         ],
       );
+
+  hiveDataSource.attachObservability(
+    errorHandler: providerContainer.read(errorHandlerProvider),
+    logger: providerContainer.read(appLoggerProvider),
+  );
 
   setupGlobalErrorHandlers(providerContainer);
 

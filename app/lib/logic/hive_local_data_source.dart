@@ -30,8 +30,20 @@ class HiveLocalDataSource {
   static const String _recipesBoxName = 'recipesBox';
   static const String _notificationIdsBoxName = 'notificationIdsBox';
 
-  final ErrorHandler? errorHandler;
-  final AppLogger? logger;
+  static const List<String> _allBoxNames = [
+    _tasksBoxName,
+    _instancesBoxName,
+    _syncMetaBoxName,
+    _settingsBoxName,
+    _recipesBoxName,
+    _notificationIdsBoxName,
+  ];
+
+  ErrorHandler? _errorHandler;
+  AppLogger? _logger;
+
+  ErrorHandler? get errorHandler => _errorHandler;
+  AppLogger? get logger => _logger;
 
   Box<Map>? _tasksBox;
   Box<Map>? _instancesBox;
@@ -40,17 +52,36 @@ class HiveLocalDataSource {
   Box<Map>? _recipesBox;
   Box<dynamic>? _notificationIdsBox;
 
-  final List<StreamSubscription<BoxEvent>> _boxWatchSubscriptions = [];
+  final Map<String, StreamSubscription<BoxEvent>> _boxWatchSubscriptions = {};
 
   /// Optional test hook to override box opening during recovery tests.
   @visibleForTesting
   Future<Box<dynamic>> Function(String boxName)? boxOpenerOverride;
 
-  HiveLocalDataSource({this.errorHandler, this.logger});
+  HiveLocalDataSource({ErrorHandler? errorHandler, AppLogger? logger})
+    : _errorHandler = errorHandler,
+      _logger = logger;
+
+  /// Attaches production [ErrorHandler] and [AppLogger] after the root
+  /// [ProviderContainer] is constructed (since [HiveLocalDataSource] is
+  /// initialized before [runApp]).
+  void attachObservability({ErrorHandler? errorHandler, AppLogger? logger}) {
+    if (errorHandler != null) {
+      _errorHandler = errorHandler;
+    }
+    if (logger != null) {
+      _logger = logger;
+    }
+  }
 
   @visibleForTesting
   void setSyncMetaBoxForTesting(Box<Map>? box) {
     _syncMetaBox = box;
+  }
+
+  @visibleForTesting
+  void setTasksBoxForTesting(Box<Map>? box) {
+    _tasksBox = box;
   }
 
   final Map<String, TaskSchedule> _memTasks = {};
@@ -72,20 +103,47 @@ class HiveLocalDataSource {
   final _dirtyTaskIdsSubject = BehaviorSubject<List<String>>.seeded(const []);
 
   bool isFallbackInMemoryMode = false;
+  bool _isDisposed = false;
 
-  int _internalWriteDepth = 0;
-  bool get _isWritingInternally => _internalWriteDepth > 0;
+  final Map<String, int> _internalWriteDepthByBox = {};
+  bool _isWritingInternallyTo(String boxName) =>
+      (_internalWriteDepthByBox[boxName] ?? 0) > 0;
 
-  Future<void> _syncMetaWriteQueue = Future<void>.value();
+  Future<T> _runInternalWrite<T>(
+    String boxName,
+    Future<T> Function() action,
+  ) async {
+    _internalWriteDepthByBox[boxName] =
+        (_internalWriteDepthByBox[boxName] ?? 0) + 1;
+    try {
+      return await action();
+    } finally {
+      final remaining = (_internalWriteDepthByBox[boxName] ?? 1) - 1;
+      if (remaining <= 0) {
+        _internalWriteDepthByBox.remove(boxName);
+      } else {
+        _internalWriteDepthByBox[boxName] = remaining;
+      }
+    }
+  }
 
-  Future<T> _enqueueSyncMetaWrite<T>(Future<T> Function() action) {
+  final Map<String, Future<void>> _boxWriteQueues = {};
+
+  Future<T> _enqueueBoxWrite<T>(String boxName, Future<T> Function() action) {
     final completer = Completer<T>();
-    _syncMetaWriteQueue = _syncMetaWriteQueue.then((_) async {
+    final previous = _boxWriteQueues[boxName] ?? Future<void>.value();
+    final next = previous.then((_) async {
       try {
         final result = await action();
         completer.complete(result);
       } catch (e, st) {
         completer.completeError(e, st);
+      }
+    });
+    _boxWriteQueues[boxName] = next;
+    next.whenComplete(() {
+      if (identical(_boxWriteQueues[boxName], next)) {
+        _boxWriteQueues.remove(boxName);
       }
     });
     return completer.future;
@@ -97,13 +155,17 @@ class HiveLocalDataSource {
     Object error,
     StackTrace stackTrace,
   ) {
-    errorHandler?.report(error, stackTrace: stackTrace);
-    logger?.error(
-      'hive',
-      'Hive box "$boxName" failed during $actionLabel',
-      error: error,
-      stackTrace: stackTrace,
-    );
+    _errorHandler?.report(error, stackTrace: stackTrace);
+    if (_logger != null) {
+      _logger!.error(
+        'hive',
+        'Hive box "$boxName" failed during $actionLabel',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } else {
+      debugPrint('Hive box "$boxName" failed during $actionLabel: $error');
+    }
   }
 
   Future<Box<T>> _openBox<T>(String boxName) async {
@@ -114,38 +176,131 @@ class HiveLocalDataSource {
     return Hive.openBox<T>(boxName);
   }
 
-  Future<Box<T>?> _openBoxSafely<T>(String boxName) async {
+  Future<({Box<T>? box, bool recreated})> _openBoxSafely<T>(
+    String boxName,
+  ) async {
     try {
-      return await _openBox<T>(boxName);
+      return (box: await _openBox<T>(boxName), recreated: false);
     } catch (e, st) {
-      errorHandler?.report(e, stackTrace: st);
-      logger?.error(
-        'hive',
-        'Box "$boxName" opening failed on app upgrade. Re-creating clean box.',
-        error: e,
-        stackTrace: st,
-      );
+      _errorHandler?.report(e, stackTrace: st);
+      if (_logger != null) {
+        _logger!.error(
+          'hive',
+          'Box "$boxName" opening failed. Re-creating clean box.',
+          error: e,
+          stackTrace: st,
+        );
+      } else {
+        debugPrint('Box "$boxName" opening failed. Re-creating clean box: $e');
+      }
       try {
         await Hive.deleteBoxFromDisk(boxName);
-        return await _openBox<T>(boxName);
+        return (box: await _openBox<T>(boxName), recreated: true);
       } catch (err, stack) {
-        errorHandler?.report(err, stackTrace: stack);
-        logger?.error(
-          'hive',
-          'Failed to recreate box "$boxName"',
-          error: err,
-          stackTrace: stack,
-        );
-        return null;
+        _errorHandler?.report(err, stackTrace: stack);
+        if (_logger != null) {
+          _logger!.error(
+            'hive',
+            'Failed to recreate box "$boxName"',
+            error: err,
+            stackTrace: stack,
+          );
+        } else {
+          debugPrint('Failed to recreate box "$boxName": $err');
+        }
+        return (box: null, recreated: false);
       }
+    }
+  }
+
+  Map<String, dynamic> _serializeTask(TaskSchedule task) {
+    final data = task.toFirestore();
+    data['id'] = task.id;
+    if (data['updatedAt'] is DateTime) {
+      data['updatedAt'] = (data['updatedAt'] as DateTime)
+          .toUtc()
+          .toIso8601String();
+    }
+    return data;
+  }
+
+  Map<String, dynamic> _serializeInstance(TaskInstance instance) {
+    final data = instance.toFirestore();
+    data['id'] = instance.id;
+    if (data['updatedAt'] is DateTime) {
+      data['updatedAt'] = (data['updatedAt'] as DateTime)
+          .toUtc()
+          .toIso8601String();
+    }
+    if (data['completedAt'] is DateTime) {
+      data['completedAt'] = (data['completedAt'] as DateTime)
+          .toUtc()
+          .toIso8601String();
+    }
+    return data;
+  }
+
+  Map<String, dynamic> _serializeRecipe(Recipe recipe) => recipe.toJson();
+
+  Future<void> _rehydrateBox(String boxName, Box<dynamic> box) async {
+    switch (boxName) {
+      case _tasksBoxName:
+        if (_memTasks.isNotEmpty) {
+          await (box as Box<Map>).putAll({
+            for (final entry in _memTasks.entries)
+              entry.key: _serializeTask(entry.value),
+          });
+        }
+      case _instancesBoxName:
+        if (_memInstances.isNotEmpty) {
+          await (box as Box<Map>).putAll({
+            for (final entry in _memInstances.entries)
+              entry.key: _serializeInstance(entry.value),
+          });
+        }
+      case _recipesBoxName:
+        if (_memRecipes.isNotEmpty) {
+          await (box as Box<Map>).putAll({
+            for (final entry in _memRecipes.entries)
+              entry.key: _serializeRecipe(entry.value),
+          });
+        }
+      case _settingsBoxName:
+        final merged = {..._memSettings.toJson(), ..._memRawSettings};
+        if (merged.isNotEmpty) {
+          await (box as Box<Map>).put('agile', merged);
+        }
+      case _syncMetaBoxName:
+        if (_memMeta.isNotEmpty) {
+          final entries = <String, Map<String, dynamic>>{};
+          for (final entry in _memMeta.entries) {
+            if (entry.value is Map) {
+              entries[entry.key] = Map<String, dynamic>.from(
+                entry.value as Map,
+              );
+            }
+          }
+          if (entries.isNotEmpty) {
+            await (box as Box<Map>).putAll(entries);
+          }
+        }
+      case _notificationIdsBoxName:
+        break;
     }
   }
 
   Future<Box<T>?> _recoverBox<T>(
     String boxName,
     Box<T> brokenBox,
+    Box<T>? Function() getBox,
     void Function(Box<T>?) setBox,
   ) async {
+    if (_isDisposed) return null;
+    if (!identical(getBox(), brokenBox)) {
+      return getBox();
+    }
+
+    await _cancelBoxWatcher(boxName);
     setBox(null);
     try {
       if (brokenBox.isOpen) {
@@ -153,27 +308,55 @@ class HiveLocalDataSource {
         // before calling backend.close(), so even if closing the underlying
         // RandomAccessFile throws FileSystemException, Hive will open a fresh
         // backend on the subsequent openBox call.
+        //
+        // Note: Hive 2.2.3's StorageBackendVm._closeInternal() closes readRaf
+        // before writeRaf/lockRaf, so a partial close failure can still leak a
+        // descriptor; preventing concurrent multi-isolate access via
+        // HiveIsolateCoordinator remains the primary defense.
         await brokenBox.close();
       }
     } catch (_) {
       // Ignore close failures on already-closed file handles.
     }
 
-    final reopened = await _openBoxSafely<T>(boxName);
-    setBox(reopened);
+    if (_isDisposed) return null;
+
+    final openResult = await _openBoxSafely<T>(boxName);
+    final reopened = openResult.box;
+    if (_isDisposed) {
+      await _closeBoxSafely(reopened);
+      return null;
+    }
+
     if (reopened != null && reopened.isOpen) {
-      await _setupBoxWatchers();
+      if (openResult.recreated || reopened.isEmpty) {
+        try {
+          await _rehydrateBox(boxName, reopened);
+        } catch (e, st) {
+          _reportBoxError(boxName, 'rehydrate', e, st);
+          await _closeBoxSafely(reopened);
+          return null;
+        }
+      }
+      if (_isDisposed) {
+        await _closeBoxSafely(reopened);
+        return null;
+      }
+      setBox(reopened);
+      await _attachBoxWatcher(boxName);
     }
     return reopened;
   }
 
-  Future<void> _executeBoxWrite<T>({
+  /// Must be called while holding the per-box queue for [boxName].
+  Future<void> _executeBoxWriteUnlocked<T>({
     required String boxName,
     required Box<T>? Function() getBox,
     required void Function(Box<T>?) setBox,
     required Future<void> Function(Box<T> box) operation,
     required String actionLabel,
   }) async {
+    if (_isDisposed) return;
     final box = getBox();
     if (box == null || !box.isOpen) return;
     try {
@@ -183,7 +366,8 @@ class HiveLocalDataSource {
         rethrow;
       }
       _reportBoxError(boxName, actionLabel, e, st);
-      final reopened = await _recoverBox<T>(boxName, box, setBox);
+      final reopened = await _recoverBox<T>(boxName, box, getBox, setBox);
+      if (_isDisposed) return;
       if (reopened != null && reopened.isOpen) {
         try {
           await operation(reopened);
@@ -194,7 +378,9 @@ class HiveLocalDataSource {
             retryErr,
             retrySt,
           );
+          await _cancelBoxWatcher(boxName);
           setBox(null);
+          await _closeBoxSafely(reopened);
         }
       }
     }
@@ -211,21 +397,27 @@ class HiveLocalDataSource {
         _openBoxSafely<Map>(_recipesBoxName),
         _openBoxSafely<dynamic>(_notificationIdsBoxName),
       ]);
-      _tasksBox = results[0] as Box<Map>?;
-      _instancesBox = results[1] as Box<Map>?;
-      _syncMetaBox = results[2] as Box<Map>?;
-      _settingsBox = results[3] as Box<Map>?;
-      _recipesBox = results[4] as Box<Map>?;
-      _notificationIdsBox = results[5];
+      _tasksBox = results[0].box as Box<Map>?;
+      _instancesBox = results[1].box as Box<Map>?;
+      _syncMetaBox = results[2].box as Box<Map>?;
+      _settingsBox = results[3].box as Box<Map>?;
+      _recipesBox = results[4].box as Box<Map>?;
+      _notificationIdsBox = results[5].box;
     } catch (e, st) {
       isFallbackInMemoryMode = true;
-      errorHandler?.report(e, stackTrace: st);
-      logger?.error(
-        'hive',
-        'Hive storage failed to initialize. Falling back to in-memory mode',
-        error: e,
-        stackTrace: st,
-      );
+      _errorHandler?.report(e, stackTrace: st);
+      if (_logger != null) {
+        _logger!.error(
+          'hive',
+          'Hive storage failed to initialize. Falling back to in-memory mode',
+          error: e,
+          stackTrace: st,
+        );
+      } else {
+        debugPrint(
+          'Hive storage failed to initialize. Falling back to in-memory mode: $e',
+        );
+      }
     }
 
     _loadFromBoxes();
@@ -254,8 +446,8 @@ class HiveLocalDataSource {
         final entity = fromJson(data);
         targetMap[idOf(entity)] = entity;
       } catch (e, st) {
-        errorHandler?.report(e, stackTrace: st);
-        logger?.error(
+        _errorHandler?.report(e, stackTrace: st);
+        _logger?.error(
           'hive',
           'Failed to parse $entityName from Hive',
           error: e,
@@ -296,8 +488,8 @@ class HiveLocalDataSource {
           _memSettings = UserSettings.fromJson(data);
         }
       } catch (e, st) {
-        errorHandler?.report(e, stackTrace: st);
-        logger?.error(
+        _errorHandler?.report(e, stackTrace: st);
+        _logger?.error(
           'hive',
           'Failed to parse settings from Hive',
           error: e,
@@ -315,8 +507,8 @@ class HiveLocalDataSource {
             _memMeta[key.toString()] = Map<String, dynamic>.from(raw);
           }
         } catch (e, st) {
-          errorHandler?.report(e, stackTrace: st);
-          logger?.error(
+          _errorHandler?.report(e, stackTrace: st);
+          _logger?.error(
             'hive',
             'Failed to load syncMeta entry "$key" from Hive',
             error: e,
@@ -328,6 +520,7 @@ class HiveLocalDataSource {
   }
 
   void _watchEntityBox<T>({
+    required String boxName,
     required Box<Map>? box,
     required Map<String, T> targetMap,
     required T Function(Map<String, dynamic>) fromJson,
@@ -336,103 +529,126 @@ class HiveLocalDataSource {
     required VoidCallback onEmit,
   }) {
     if (box == null || !box.isOpen) return;
-    _boxWatchSubscriptions.add(
-      box.watch().listen((event) {
-        if (_isWritingInternally) return;
-        if (event.deleted) {
+    _boxWatchSubscriptions[boxName] = box.watch().listen((event) {
+      if (_isWritingInternallyTo(boxName)) return;
+      if (event.deleted) {
+        targetMap.remove(event.key.toString());
+      } else if (event.value != null) {
+        try {
+          final data = Map<String, dynamic>.from(event.value as Map);
+          final entity = fromJson(data);
+          targetMap[idOf(entity)] = entity;
+        } catch (e, st) {
           targetMap.remove(event.key.toString());
-        } else if (event.value != null) {
-          try {
-            final data = Map<String, dynamic>.from(event.value as Map);
-            final entity = fromJson(data);
-            targetMap[idOf(entity)] = entity;
-          } catch (e, st) {
-            targetMap.remove(event.key.toString());
-            errorHandler?.report(e, stackTrace: st);
-            logger?.error(
-              'hive',
-              'Failed to parse $entityName from box watcher',
-              error: e,
-              stackTrace: st,
-            );
-          }
+          _errorHandler?.report(e, stackTrace: st);
+          _logger?.error(
+            'hive',
+            'Failed to parse $entityName from box watcher',
+            error: e,
+            stackTrace: st,
+          );
         }
-        onEmit();
-      }),
-    );
+      }
+      onEmit();
+    });
+  }
+
+  Future<void> _attachBoxWatcher(String boxName) async {
+    await _cancelBoxWatcher(boxName);
+    if (_isDisposed) return;
+
+    switch (boxName) {
+      case _tasksBoxName:
+        _watchEntityBox<TaskSchedule>(
+          boxName: _tasksBoxName,
+          box: _tasksBox,
+          targetMap: _memTasks,
+          fromJson: _taskScheduleFromJson,
+          idOf: (t) => t.id,
+          entityName: 'task schedule',
+          onEmit: _emitTasks,
+        );
+      case _instancesBoxName:
+        _watchEntityBox<TaskInstance>(
+          boxName: _instancesBoxName,
+          box: _instancesBox,
+          targetMap: _memInstances,
+          fromJson: _taskInstanceFromJson,
+          idOf: (i) => i.id,
+          entityName: 'task instance',
+          onEmit: _emitInstances,
+        );
+      case _recipesBoxName:
+        _watchEntityBox<Recipe>(
+          boxName: _recipesBoxName,
+          box: _recipesBox,
+          targetMap: _memRecipes,
+          fromJson: _recipeFromJson,
+          idOf: (r) => r.id,
+          entityName: 'recipe',
+          onEmit: _emitRecipes,
+        );
+      case _settingsBoxName:
+        if (_settingsBox != null && _settingsBox!.isOpen) {
+          _boxWatchSubscriptions[_settingsBoxName] = _settingsBox!
+              .watch()
+              .listen((event) {
+                if (_isWritingInternallyTo(_settingsBoxName)) return;
+                if (event.value != null && event.key == 'agile') {
+                  try {
+                    final data = Map<String, dynamic>.from(event.value as Map);
+                    _memSettings = UserSettings.fromJson(data);
+                  } catch (e, st) {
+                    _errorHandler?.report(e, stackTrace: st);
+                    _logger?.error(
+                      'hive',
+                      'Failed to parse settings from box watcher',
+                      error: e,
+                      stackTrace: st,
+                    );
+                  }
+                }
+                _emitSettings();
+              });
+        }
+      case _syncMetaBoxName:
+        if (_syncMetaBox != null && _syncMetaBox!.isOpen) {
+          _boxWatchSubscriptions[_syncMetaBoxName] = _syncMetaBox!
+              .watch()
+              .listen((event) {
+                if (_isWritingInternallyTo(_syncMetaBoxName)) return;
+                final key = event.key.toString();
+                if (event.deleted) {
+                  _memMeta.remove(key);
+                } else if (event.value is Map) {
+                  _memMeta[key] = Map<String, dynamic>.from(event.value as Map);
+                }
+                _emitSyncMeta();
+              });
+        }
+      case _notificationIdsBoxName:
+        break;
+    }
   }
 
   Future<void> _setupBoxWatchers() async {
-    await _cancelBoxWatchers();
+    await _cancelAllBoxWatchers();
+    await _attachBoxWatcher(_tasksBoxName);
+    await _attachBoxWatcher(_instancesBoxName);
+    await _attachBoxWatcher(_recipesBoxName);
+    await _attachBoxWatcher(_settingsBoxName);
+    await _attachBoxWatcher(_syncMetaBoxName);
+  }
 
-    _watchEntityBox<TaskSchedule>(
-      box: _tasksBox,
-      targetMap: _memTasks,
-      fromJson: _taskScheduleFromJson,
-      idOf: (t) => t.id,
-      entityName: 'task schedule',
-      onEmit: _emitTasks,
-    );
-    _watchEntityBox<TaskInstance>(
-      box: _instancesBox,
-      targetMap: _memInstances,
-      fromJson: _taskInstanceFromJson,
-      idOf: (i) => i.id,
-      entityName: 'task instance',
-      onEmit: _emitInstances,
-    );
-    _watchEntityBox<Recipe>(
-      box: _recipesBox,
-      targetMap: _memRecipes,
-      fromJson: _recipeFromJson,
-      idOf: (r) => r.id,
-      entityName: 'recipe',
-      onEmit: _emitRecipes,
-    );
-
-    if (_settingsBox != null && _settingsBox!.isOpen) {
-      _boxWatchSubscriptions.add(
-        _settingsBox!.watch().listen((event) {
-          if (_isWritingInternally) return;
-          if (event.value != null && event.key == 'agile') {
-            try {
-              final data = Map<String, dynamic>.from(event.value as Map);
-              _memSettings = UserSettings.fromJson(data);
-            } catch (e, st) {
-              errorHandler?.report(e, stackTrace: st);
-              logger?.error(
-                'hive',
-                'Failed to parse settings from box watcher',
-                error: e,
-                stackTrace: st,
-              );
-            }
-          }
-          _emitSettings();
-        }),
-      );
-    }
-
-    if (_syncMetaBox != null && _syncMetaBox!.isOpen) {
-      _boxWatchSubscriptions.add(
-        _syncMetaBox!.watch().listen((event) {
-          if (_isWritingInternally) return;
-          final key = event.key.toString();
-          if (event.deleted) {
-            _memMeta.remove(key);
-          } else if (event.value is Map) {
-            _memMeta[key] = Map<String, dynamic>.from(event.value as Map);
-          }
-          _emitSyncMeta();
-        }),
-      );
+  Future<void> _cancelBoxWatcher(String boxName) async {
+    final sub = _boxWatchSubscriptions.remove(boxName);
+    if (sub != null) {
+      await sub.cancel();
     }
   }
 
-  Future<void> _cancelBoxWatchers() async {
-    final subscriptions = List<StreamSubscription<BoxEvent>>.from(
-      _boxWatchSubscriptions,
-    );
+  Future<void> _cancelAllBoxWatchers() async {
+    final subscriptions = _boxWatchSubscriptions.values.toList();
     _boxWatchSubscriptions.clear();
     await Future.wait(subscriptions.map((s) => s.cancel()));
   }
@@ -481,37 +697,39 @@ class HiveLocalDataSource {
     return _memSettings;
   }
 
-  Future<void> saveSettings(UserSettings settings) async {
-    _internalWriteDepth++;
-    try {
-      _memSettings = settings;
-      await _executeBoxWrite<Map>(
-        boxName: _settingsBoxName,
-        getBox: () => _settingsBox,
-        setBox: (b) => _settingsBox = b,
-        operation: (box) => box.put('agile', settings.toJson()),
-        actionLabel: 'saveSettings',
-      );
-    } finally {
-      _internalWriteDepth--;
-    }
-    _emitSettings();
+  Future<void> saveSettings(UserSettings settings) {
+    if (_isDisposed) return Future<void>.value();
+    _memSettings = settings;
+    return _enqueueBoxWrite(_settingsBoxName, () async {
+      if (_isDisposed) return;
+      await _runInternalWrite(_settingsBoxName, () async {
+        await _executeBoxWriteUnlocked<Map>(
+          boxName: _settingsBoxName,
+          getBox: () => _settingsBox,
+          setBox: (b) => _settingsBox = b,
+          operation: (box) => box.put('agile', settings.toJson()),
+          actionLabel: 'saveSettings',
+        );
+      });
+      _emitSettings();
+    });
   }
 
-  Future<void> saveRawSettings(Map<String, dynamic> settings) async {
-    _internalWriteDepth++;
-    try {
-      _memRawSettings = Map<String, dynamic>.from(settings);
-      await _executeBoxWrite<Map>(
-        boxName: _settingsBoxName,
-        getBox: () => _settingsBox,
-        setBox: (b) => _settingsBox = b,
-        operation: (box) => box.put('agile', settings),
-        actionLabel: 'saveRawSettings',
-      );
-    } finally {
-      _internalWriteDepth--;
-    }
+  Future<void> saveRawSettings(Map<String, dynamic> settings) {
+    if (_isDisposed) return Future<void>.value();
+    _memRawSettings = Map<String, dynamic>.from(settings);
+    return _enqueueBoxWrite(_settingsBoxName, () async {
+      if (_isDisposed) return;
+      await _runInternalWrite(_settingsBoxName, () async {
+        await _executeBoxWriteUnlocked<Map>(
+          boxName: _settingsBoxName,
+          getBox: () => _settingsBox,
+          setBox: (b) => _settingsBox = b,
+          operation: (box) => box.put('agile', settings),
+          actionLabel: 'saveRawSettings',
+        );
+      });
+    });
   }
 
   List<TaskSchedule> getTasks() {
@@ -530,23 +748,23 @@ class HiveLocalDataSource {
     required void Function(Box<Map>?) setBox,
     required VoidCallback onEmit,
   }) async {
-    if (ids.isEmpty) return;
-    _internalWriteDepth++;
-    try {
-      for (final id in ids) {
-        memoryMap.remove(id);
-      }
-      await _executeBoxWrite<Map>(
-        boxName: boxName,
-        getBox: getBox,
-        setBox: setBox,
-        operation: (box) => box.deleteAll(ids),
-        actionLabel: 'deleteAll(${ids.length})',
-      );
-    } finally {
-      _internalWriteDepth--;
+    if (ids.isEmpty || _isDisposed) return;
+    for (final id in ids) {
+      memoryMap.remove(id);
     }
-    onEmit();
+    await _enqueueBoxWrite(boxName, () async {
+      if (_isDisposed) return;
+      await _runInternalWrite(boxName, () async {
+        await _executeBoxWriteUnlocked<Map>(
+          boxName: boxName,
+          getBox: getBox,
+          setBox: setBox,
+          operation: (box) => box.deleteAll(ids),
+          actionLabel: 'deleteAll(${ids.length})',
+        );
+      });
+      onEmit();
+    });
   }
 
   Future<void> _saveEntities<T>({
@@ -560,28 +778,28 @@ class HiveLocalDataSource {
     required Map<String, dynamic> Function(T) serialize,
     required void Function() onEmit,
   }) async {
-    if (items.isEmpty) return;
-    _internalWriteDepth++;
-    try {
-      final normalizedItems = items.map(normalize).toList();
-      for (final item in normalizedItems) {
-        memoryMap[idOf(item)] = item;
-      }
-      final entries = <String, Map<String, dynamic>>{};
-      for (final item in normalizedItems) {
-        entries[idOf(item)] = serialize(item);
-      }
-      await _executeBoxWrite<Map>(
-        boxName: boxName,
-        getBox: getBox,
-        setBox: setBox,
-        operation: (box) => box.putAll(entries),
-        actionLabel: 'putAll(${entries.length})',
-      );
-    } finally {
-      _internalWriteDepth--;
+    if (items.isEmpty || _isDisposed) return;
+    final normalizedItems = items.map(normalize).toList();
+    for (final item in normalizedItems) {
+      memoryMap[idOf(item)] = item;
     }
-    onEmit();
+    final entries = <String, Map<String, dynamic>>{};
+    for (final item in normalizedItems) {
+      entries[idOf(item)] = serialize(item);
+    }
+    await _enqueueBoxWrite(boxName, () async {
+      if (_isDisposed) return;
+      await _runInternalWrite(boxName, () async {
+        await _executeBoxWriteUnlocked<Map>(
+          boxName: boxName,
+          getBox: getBox,
+          setBox: setBox,
+          operation: (box) => box.putAll(entries),
+          actionLabel: 'putAll(${entries.length})',
+        );
+      });
+      onEmit();
+    });
   }
 
   Future<void> saveTask(TaskSchedule task) async {
@@ -599,16 +817,7 @@ class HiveLocalDataSource {
         normalize: (task) => task.updatedAt.isUtc
             ? task
             : task.copyWith(updatedAt: task.updatedAt.toUtc()),
-        serialize: (task) {
-          final data = task.toFirestore();
-          data['id'] = task.id;
-          if (data['updatedAt'] is DateTime) {
-            data['updatedAt'] = (data['updatedAt'] as DateTime)
-                .toUtc()
-                .toIso8601String();
-          }
-          return data;
-        },
+        serialize: _serializeTask,
         onEmit: _emitTasks,
       );
 
@@ -647,21 +856,7 @@ class HiveLocalDataSource {
             completedAt: instance.completedAt?.toUtc(),
           );
         },
-        serialize: (instance) {
-          final data = instance.toFirestore();
-          data['id'] = instance.id;
-          if (data['updatedAt'] is DateTime) {
-            data['updatedAt'] = (data['updatedAt'] as DateTime)
-                .toUtc()
-                .toIso8601String();
-          }
-          if (data['completedAt'] is DateTime) {
-            data['completedAt'] = (data['completedAt'] as DateTime)
-                .toUtc()
-                .toIso8601String();
-          }
-          return data;
-        },
+        serialize: _serializeInstance,
         onEmit: _emitInstances,
       );
 
@@ -698,7 +893,7 @@ class HiveLocalDataSource {
     setBox: (b) => _recipesBox = b,
     idOf: (recipe) => recipe.id,
     normalize: (recipe) => recipe,
-    serialize: (recipe) => recipe.toJson(),
+    serialize: _serializeRecipe,
     onEmit: _emitRecipes,
   );
 
@@ -716,57 +911,54 @@ class HiveLocalDataSource {
   );
 
   Map<dynamic, dynamic>? _getMetaEntry(String key) {
-    if (_syncMetaBox != null && _syncMetaBox!.isOpen) {
-      try {
-        return _syncMetaBox!.get(key);
-      } catch (e, st) {
-        _reportBoxError(_syncMetaBoxName, 'get("$key")', e, st);
-      }
-    }
-    return _memMeta[key] as Map<dynamic, dynamic>?;
+    final value = _memMeta[key];
+    if (value is Map) return value;
+    return null;
   }
 
   Future<void> _putMetaEntryUnlocked(
     String key,
     Map<String, dynamic> value,
   ) async {
+    if (_isDisposed) return;
     _memMeta[key] = value;
-    _internalWriteDepth++;
-    try {
-      await _executeBoxWrite<Map>(
+    await _runInternalWrite(_syncMetaBoxName, () async {
+      await _executeBoxWriteUnlocked<Map>(
         boxName: _syncMetaBoxName,
         getBox: () => _syncMetaBox,
         setBox: (b) => _syncMetaBox = b,
         operation: (box) => box.put(key, value),
         actionLabel: 'put("$key")',
       );
-    } finally {
-      _internalWriteDepth--;
-    }
+    });
   }
 
   Future<void> _deleteMetaEntryUnlocked(String key) async {
+    if (_isDisposed) return;
     _memMeta.remove(key);
-    _internalWriteDepth++;
-    try {
-      await _executeBoxWrite<Map>(
+    await _runInternalWrite(_syncMetaBoxName, () async {
+      await _executeBoxWriteUnlocked<Map>(
         boxName: _syncMetaBoxName,
         getBox: () => _syncMetaBox,
         setBox: (b) => _syncMetaBox = b,
         operation: (box) => box.delete(key),
         actionLabel: 'delete("$key")',
       );
-    } finally {
-      _internalWriteDepth--;
-    }
+    });
   }
 
   Future<void> _putMetaEntry(String key, Map<String, dynamic> value) {
-    return _enqueueSyncMetaWrite(() => _putMetaEntryUnlocked(key, value));
+    return _enqueueBoxWrite(
+      _syncMetaBoxName,
+      () => _putMetaEntryUnlocked(key, value),
+    );
   }
 
   Future<void> _deleteMetaEntry(String key) {
-    return _enqueueSyncMetaWrite(() => _deleteMetaEntryUnlocked(key));
+    return _enqueueBoxWrite(
+      _syncMetaBoxName,
+      () => _deleteMetaEntryUnlocked(key),
+    );
   }
 
   int _getMetaCounter(String key) {
@@ -776,7 +968,8 @@ class HiveLocalDataSource {
   }
 
   Future<int> _incrementMetaCounter(String key) {
-    return _enqueueSyncMetaWrite(() async {
+    return _enqueueBoxWrite(_syncMetaBoxName, () async {
+      if (_isDisposed) return _getMetaCounter(key);
       final next = _getMetaCounter(key) + 1;
       await _putMetaEntryUnlocked(key, {'count': next});
       return next;
@@ -789,7 +982,8 @@ class HiveLocalDataSource {
 
   Future<void> markDirtyBatch(List<String> ids) async {
     if (ids.isEmpty) return;
-    await _enqueueSyncMetaWrite(() async {
+    await _enqueueBoxWrite(_syncMetaBoxName, () async {
+      if (_isDisposed) return;
       final dirtyList = getDirtyTaskIds();
       bool changed = false;
       for (final id in ids) {
@@ -817,7 +1011,8 @@ class HiveLocalDataSource {
 
   Future<void> clearDirtyBatch(List<String> ids) async {
     if (ids.isEmpty) return;
-    await _enqueueSyncMetaWrite(() async {
+    await _enqueueBoxWrite(_syncMetaBoxName, () async {
+      if (_isDisposed) return;
       final dirtyList = getDirtyTaskIds();
       final idSet = ids.toSet();
       final prevLength = dirtyList.length;
@@ -830,38 +1025,51 @@ class HiveLocalDataSource {
   }
 
   Future<void> clearAllTasksAndInstances() async {
+    if (_isDisposed) return;
     _memTasks.clear();
     _memInstances.clear();
     _memRecipes.clear();
-    _internalWriteDepth++;
-    try {
-      await _executeBoxWrite<Map>(
-        boxName: _tasksBoxName,
-        getBox: () => _tasksBox,
-        setBox: (b) => _tasksBox = b,
-        operation: (box) async => await box.clear(),
-        actionLabel: 'clear',
-      );
-      await _executeBoxWrite<Map>(
-        boxName: _instancesBoxName,
-        getBox: () => _instancesBox,
-        setBox: (b) => _instancesBox = b,
-        operation: (box) async => await box.clear(),
-        actionLabel: 'clear',
-      );
-      await _executeBoxWrite<Map>(
-        boxName: _recipesBoxName,
-        getBox: () => _recipesBox,
-        setBox: (b) => _recipesBox = b,
-        operation: (box) async => await box.clear(),
-        actionLabel: 'clear',
-      );
-    } finally {
-      _internalWriteDepth--;
-    }
-    _emitTasks();
-    _emitInstances();
-    _emitRecipes();
+    await Future.wait([
+      _enqueueBoxWrite(_tasksBoxName, () async {
+        if (_isDisposed) return;
+        await _runInternalWrite(_tasksBoxName, () async {
+          await _executeBoxWriteUnlocked<Map>(
+            boxName: _tasksBoxName,
+            getBox: () => _tasksBox,
+            setBox: (b) => _tasksBox = b,
+            operation: (box) async => await box.clear(),
+            actionLabel: 'clear',
+          );
+        });
+        _emitTasks();
+      }),
+      _enqueueBoxWrite(_instancesBoxName, () async {
+        if (_isDisposed) return;
+        await _runInternalWrite(_instancesBoxName, () async {
+          await _executeBoxWriteUnlocked<Map>(
+            boxName: _instancesBoxName,
+            getBox: () => _instancesBox,
+            setBox: (b) => _instancesBox = b,
+            operation: (box) async => await box.clear(),
+            actionLabel: 'clear',
+          );
+        });
+        _emitInstances();
+      }),
+      _enqueueBoxWrite(_recipesBoxName, () async {
+        if (_isDisposed) return;
+        await _runInternalWrite(_recipesBoxName, () async {
+          await _executeBoxWriteUnlocked<Map>(
+            boxName: _recipesBoxName,
+            getBox: () => _recipesBox,
+            setBox: (b) => _recipesBox = b,
+            operation: (box) async => await box.clear(),
+            actionLabel: 'clear',
+          );
+        });
+        _emitRecipes();
+      }),
+    ]);
   }
 
   Future<void> purgeFamilyData() async {
@@ -889,7 +1097,8 @@ class HiveLocalDataSource {
   }
 
   Future<void> clearAllDirty() async {
-    await _enqueueSyncMetaWrite(() async {
+    await _enqueueBoxWrite(_syncMetaBoxName, () async {
+      if (_isDisposed) return;
       await _putMetaEntryUnlocked('dirty_tasks', {'list': <String>[]});
       _emitSyncMeta();
     });
@@ -901,28 +1110,33 @@ class HiveLocalDataSource {
     await setMigrationCompleted(false);
     await setActiveUserId(null);
     await _deleteMetaEntry('is_active_premium');
-    _internalWriteDepth++;
-    try {
-      await _executeBoxWrite<Map>(
-        boxName: _settingsBoxName,
-        getBox: () => _settingsBox,
-        setBox: (b) => _settingsBox = b,
-        operation: (box) async => await box.clear(),
-        actionLabel: 'clear',
-      );
-      await _executeBoxWrite<dynamic>(
-        boxName: _notificationIdsBoxName,
-        getBox: () => _notificationIdsBox,
-        setBox: (b) => _notificationIdsBox = b,
-        operation: (box) async => await box.clear(),
-        actionLabel: 'clear',
-      );
-    } finally {
-      _internalWriteDepth--;
-    }
-    _memSettings = const UserSettings(hoursAvailable: 8.0);
-    _memRawSettings = {};
-    _emitSettings();
+    await _enqueueBoxWrite(_settingsBoxName, () async {
+      if (_isDisposed) return;
+      _memSettings = const UserSettings(hoursAvailable: 8.0);
+      _memRawSettings = {};
+      await _runInternalWrite(_settingsBoxName, () async {
+        await _executeBoxWriteUnlocked<Map>(
+          boxName: _settingsBoxName,
+          getBox: () => _settingsBox,
+          setBox: (b) => _settingsBox = b,
+          operation: (box) async => await box.clear(),
+          actionLabel: 'clear',
+        );
+      });
+      _emitSettings();
+    });
+    await _enqueueBoxWrite(_notificationIdsBoxName, () async {
+      if (_isDisposed) return;
+      await _runInternalWrite(_notificationIdsBoxName, () async {
+        await _executeBoxWriteUnlocked<dynamic>(
+          boxName: _notificationIdsBoxName,
+          getBox: () => _notificationIdsBox,
+          setBox: (b) => _notificationIdsBox = b,
+          operation: (box) async => await box.clear(),
+          actionLabel: 'clear',
+        );
+      });
+    });
   }
 
   String? getAppEnvironment() {
@@ -960,8 +1174,11 @@ class HiveLocalDataSource {
   }
 
   Future<void> setMigrationCompleted(bool completed) async {
-    await _putMetaEntry('migration_completed', {'value': completed});
-    _emitSyncMeta();
+    await _enqueueBoxWrite(_syncMetaBoxName, () async {
+      if (_isDisposed) return;
+      await _putMetaEntryUnlocked('migration_completed', {'value': completed});
+      _emitSyncMeta();
+    });
   }
 
   bool isMigrationCompleted() {
@@ -1000,21 +1217,24 @@ class HiveLocalDataSource {
     required Map<String, dynamic> Function(T) toRawMap,
     required String entityLabel,
   }) {
-    final result = <Map<String, dynamic>>[];
     if (box != null && box.isOpen) {
-      for (final map in box.values) {
-        try {
-          result.add(Map<String, dynamic>.from(map));
-        } catch (e, stackTrace) {
-          debugPrint('Error exporting raw $entityLabel map: $e\n$stackTrace');
+      try {
+        final result = <Map<String, dynamic>>[];
+        for (final map in box.values) {
+          try {
+            result.add(Map<String, dynamic>.from(map));
+          } catch (e, stackTrace) {
+            debugPrint('Error exporting raw $entityLabel map: $e\n$stackTrace');
+          }
         }
-      }
-    } else {
-      for (final entity in memoryMap.values) {
-        result.add(toRawMap(entity));
+        return result;
+      } catch (e, stackTrace) {
+        debugPrint(
+          'Error reading $entityLabel box during export, falling back to memory: $e\n$stackTrace',
+        );
       }
     }
-    return result;
+    return [for (final entity in memoryMap.values) toRawMap(entity)];
   }
 
   Map<String, dynamic> exportRawState() {
@@ -1079,10 +1299,15 @@ class HiveLocalDataSource {
   }
 
   Future<void> dispose({bool closeBoxes = false}) async {
+    _isDisposed = true;
     try {
-      // Wait for any queued syncMeta writes to settle before closing boxes.
-      await _syncMetaWriteQueue.catchError((_) {});
-      await _cancelBoxWatchers();
+      // Wait for all queued per-box writes to settle before closing boxes.
+      while (_boxWriteQueues.isNotEmpty) {
+        final pending = List<Future<void>>.from(_boxWriteQueues.values);
+        _boxWriteQueues.clear();
+        await Future.wait(pending.map((f) => f.catchError((_) {})));
+      }
+      await _cancelAllBoxWatchers();
       if (closeBoxes) {
         final boxes = <Box<dynamic>?>[
           _tasksBox,
@@ -1101,14 +1326,25 @@ class HiveLocalDataSource {
         for (final box in boxes) {
           await _closeBoxSafely(box);
         }
+        // Also close any app box that may still be registered in Hive (for
+        // example if another helper opened notificationIdsBox directly).
+        for (final boxName in _allBoxNames) {
+          try {
+            if (Hive.isBoxOpen(boxName)) {
+              await _closeBoxSafely(Hive.box<dynamic>(boxName));
+            }
+          } catch (_) {}
+        }
       }
     } finally {
-      await _tasksSubject.close();
-      await _instancesSubject.close();
-      await _recipesSubject.close();
-      await _settingsSubject.close();
-      await _migrationCompletedSubject.close();
-      await _dirtyTaskIdsSubject.close();
+      if (!_tasksSubject.isClosed) await _tasksSubject.close();
+      if (!_instancesSubject.isClosed) await _instancesSubject.close();
+      if (!_recipesSubject.isClosed) await _recipesSubject.close();
+      if (!_settingsSubject.isClosed) await _settingsSubject.close();
+      if (!_migrationCompletedSubject.isClosed) {
+        await _migrationCompletedSubject.close();
+      }
+      if (!_dirtyTaskIdsSubject.isClosed) await _dirtyTaskIdsSubject.close();
     }
   }
 }

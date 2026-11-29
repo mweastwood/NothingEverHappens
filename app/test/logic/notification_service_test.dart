@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1112,6 +1113,115 @@ void main() {
         expect(scheduledDate.day, 10);
         expect(scheduledDate.hour, 10);
         expect(scheduledDate.minute, 0);
+      },
+    );
+
+    test(
+      'dispose awaits in-flight _initialize so teardown does not race Hive box closure',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('notif_race');
+        addTearDown(() async {
+          await Hive.close();
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        Hive.init(tempDir.path);
+
+        final initCompleter = Completer<void>();
+        final delayedPlugin = FakeFlutterLocalNotificationsPlugin()
+          ..initDelay = initCompleter.future;
+
+        final service = PlatformNotificationService(plugin: delayedPlugin);
+
+        // Allow _initialize() to finish opening Hive / timezone lookup and
+        // suspend inside _plugin.initialize().
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        // Dispose while _initialize() is still running (simulating a
+        // background worker aborting mid-init).
+        var disposeCompleted = false;
+        final disposeFuture = service.dispose().then(
+          (_) => disposeCompleted = true,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(disposeCompleted, isFalse);
+
+        initCompleter.complete();
+        await disposeFuture.timeout(const Duration(seconds: 2));
+        expect(disposeCompleted, isTrue);
+
+        // After closing Hive boxes (like callbackDispatcher finally), no
+        // lingering initialization work re-opens notificationIdsBox.
+        await Hive.close();
+        await pumpEventQueue();
+        expect(
+          Hive.isBoxOpen(PlatformNotificationService.notificationIdsBoxName),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'dynamically resolves reopened notificationIdsBox after box recovery',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('notif_reopen');
+        addTearDown(() async {
+          await Hive.close();
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        Hive.init(tempDir.path);
+        final initialBox = await Hive.openBox<dynamic>(
+          PlatformNotificationService.notificationIdsBoxName,
+        );
+
+        final now = DateTime(2026, 8, 10, 8, 0);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          notificationIdsBox: initialBox,
+        );
+        addTearDown(service.dispose);
+
+        // Simulate HiveLocalDataSource closing & reopening notificationIdsBox.
+        await initialBox.close();
+        final reopenedBox = await Hive.openBox<dynamic>(
+          PlatformNotificationService.notificationIdsBoxName,
+        );
+
+        final task = TaskSchedule(
+          id: 'S-notif-reopen',
+          title: 'Reopened Box Task',
+          description: '',
+          schedules: [
+            DailySchedule(
+              id: 'R-reopen',
+              startDate: const CivilDay(year: 2026, month: 8, day: 10),
+              interval: 1,
+              startRelativeTime: const RelativeTime(
+                dayOffset: 0,
+                hour: 9,
+                minute: 0,
+              ),
+              dueRelativeTime: const RelativeTime(
+                dayOffset: 0,
+                hour: 17,
+                minute: 0,
+              ),
+              notificationRelativeTimes: const [
+                RelativeTime(dayOffset: 0, hour: 10, minute: 0),
+              ],
+            ),
+          ],
+        );
+
+        await service.scheduleNotifications(task);
+
+        expect(reopenedBox.get('S-notif-reopen'), isNotEmpty);
       },
     );
   });
