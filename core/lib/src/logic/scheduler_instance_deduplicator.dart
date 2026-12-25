@@ -39,7 +39,7 @@ class SchedulerInstanceDeduplicator {
   ) {
     final Map<CivilDay, List<TaskInstance>> instancesByDate = {};
     for (final inst in ruleInstances) {
-      instancesByDate.putIfAbsent(inst.scheduledDate, () => []).add(inst);
+      instancesByDate.putIfAbsent(inst.ruleSlotDate, () => []).add(inst);
     }
 
     final Map<CivilDay, TaskInstance> canonicalByDate = {};

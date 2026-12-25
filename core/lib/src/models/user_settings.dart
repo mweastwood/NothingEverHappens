@@ -1,8 +1,12 @@
 import 'package:collection/collection.dart';
 import '../logic/core_clock.dart';
+import 'civil_day.dart';
+import 'daily_time_block.dart';
 import 'first_day_of_week.dart';
 
 class UserSettings {
+  static const double defaultPlanningBufferRatio = 0.15;
+
   final double hoursAvailable;
   final bool showLastSpawnedDate;
   final FirstDayOfWeek firstDayOfWeek;
@@ -16,6 +20,15 @@ class UserSettings {
   final bool telemetryEnabled;
   final bool crashReportingEnabled;
   final List<String>? acknowledgedMissedTaskCommunications;
+
+  /// Recurring protected life blocks (Sleep, Work, School, Fun, etc.).
+  final List<DailyTimeBlock>? timeBlocks;
+
+  /// Date-specific (`YYYY-MM-DD`) block overrides (e.g. PTO, sick day, late night).
+  final Map<String, List<DailyTimeBlock>>? dailyBlockOverrides;
+
+  /// Fraction of open non-blocked time reserved as breathing room (`0.0..0.5`).
+  final double planningBufferRatio;
 
   const UserSettings({
     required this.hoursAvailable,
@@ -31,11 +44,78 @@ class UserSettings {
     this.telemetryEnabled = true,
     this.crashReportingEnabled = true,
     this.acknowledgedMissedTaskCommunications,
+    this.timeBlocks,
+    this.dailyBlockOverrides,
+    this.planningBufferRatio = defaultPlanningBufferRatio,
   });
 
+  /// Whether the user has configured at least one enabled protected time block.
+  bool get hasConfiguredTimeBlocks =>
+      timeBlocks != null && timeBlocks!.any((b) => b.enabled);
+
+  static String _formatDateKey(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  /// Returns the active [DailyTimeBlock] definitions applicable on [day],
+  /// preferring any explicit [dailyBlockOverrides] for that date.
+  List<DailyTimeBlock> getTimeBlocksForDate(CivilDay day) {
+    final dateKey = _formatDateKey(day.toDateTime());
+    if (dailyBlockOverrides != null &&
+        dailyBlockOverrides!.containsKey(dateKey)) {
+      return dailyBlockOverrides![dateKey]!;
+    }
+    return timeBlocks ?? const [];
+  }
+
+  /// Resolves merged hard/soft blocked intervals and open scheduling windows
+  /// for [day] across the 24-hour `[0, 1440)` timeline.
+  ({
+    List<TimeInterval> hardBlocks,
+    List<TimeInterval> softBlocks,
+    List<TimeInterval> openWithoutSoft,
+    List<TimeInterval> openIncludingSoft,
+  }) resolveDayIntervals(CivilDay day) {
+    final dateKey = _formatDateKey(day.toDateTime());
+    final hasDateOverride = dailyBlockOverrides != null &&
+        dailyBlockOverrides!.containsKey(dateKey);
+    final blocks = getTimeBlocksForDate(day);
+
+    final rawHard = <TimeInterval>[];
+    final rawSoft = <TimeInterval>[];
+
+    for (final block in blocks) {
+      if (!block.enabled) continue;
+      final intervals = block.intervalsForDay(
+        day,
+        ignoreDaysOfWeek: hasDateOverride,
+      );
+      if (block.protection == TimeBlockProtection.hard) {
+        rawHard.addAll(intervals);
+      } else {
+        rawSoft.addAll(intervals);
+      }
+    }
+
+    final hardBlocks = TimeInterval.merge(rawHard);
+    // Soft blocks never override hard blocks; clip any overlap with hard blocks.
+    final softBlocks = TimeInterval.subtractAll(rawSoft, hardBlocks);
+    const fullDay = [TimeInterval(0, 1440)];
+    final openIncludingSoft = TimeInterval.subtractAll(fullDay, hardBlocks);
+    final openWithoutSoft =
+        TimeInterval.subtractAll(openIncludingSoft, softBlocks);
+
+    return (
+      hardBlocks: hardBlocks,
+      softBlocks: softBlocks,
+      openWithoutSoft: openWithoutSoft,
+      openIncludingSoft: openIncludingSoft,
+    );
+  }
+
+  /// Returns the legacy scalar daily capacity for [date] (respecting per-date
+  /// overrides and weekday templates).
   double getCapacityForDate(DateTime date) {
-    final dateStr =
-        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final dateStr = _formatDateKey(date);
     if (dailyCapacityOverrides != null &&
         dailyCapacityOverrides!.containsKey(dateStr)) {
       return dailyCapacityOverrides![dateStr]!;
@@ -46,6 +126,31 @@ class UserSettings {
       return defaultDailyCapacity![weekdayStr]!;
     }
     return hoursAvailable;
+  }
+
+  /// Returns the realistic usable capacity in hours for [date].
+  ///
+  /// When the user has configured protected [timeBlocks] (or a date override
+  /// in [dailyBlockOverrides]) and has NOT explicitly set a scalar override in
+  /// [dailyCapacityOverrides] for [date], usable capacity is derived from open
+  /// unblocked minutes (excluding both hard and soft-protected blocks) minus
+  /// [planningBufferRatio]. Otherwise falls back to [getCapacityForDate].
+  double getEffectiveCapacityHoursForDate(DateTime date) {
+    final dateStr = _formatDateKey(date);
+    if (dailyCapacityOverrides != null &&
+        dailyCapacityOverrides!.containsKey(dateStr)) {
+      return dailyCapacityOverrides![dateStr]!;
+    }
+    final hasDateBlockOverride = dailyBlockOverrides != null &&
+        dailyBlockOverrides!.containsKey(dateStr);
+    if (!hasDateBlockOverride && !hasConfiguredTimeBlocks) {
+      return getCapacityForDate(date);
+    }
+    final day = CivilDay.fromDateTime(date);
+    final resolved = resolveDayIntervals(day);
+    final openMinutes = TimeInterval.totalMinutes(resolved.openWithoutSoft);
+    final safeBuffer = planningBufferRatio.clamp(0.0, 0.5);
+    return (openMinutes * (1.0 - safeBuffer)) / 60.0;
   }
 
   static List<String>? _pruneAcknowledgedCommunications(
@@ -59,8 +164,7 @@ class UserSettings {
       now.month,
       now.day,
     ).subtract(const Duration(days: 30));
-    final cutoffStr =
-        '${cutoffDate.year}-${cutoffDate.month.toString().padLeft(2, '0')}-${cutoffDate.day.toString().padLeft(2, '0')}';
+    final cutoffStr = _formatDateKey(cutoffDate);
 
     final pruned = <String>[];
     for (final entry in comms) {
@@ -88,10 +192,31 @@ class UserSettings {
       now.month,
       now.day,
     ).subtract(const Duration(days: 90));
-    final cutoffStr =
-        '${cutoffDate.year}-${cutoffDate.month.toString().padLeft(2, '0')}-${cutoffDate.day.toString().padLeft(2, '0')}';
+    final cutoffStr = _formatDateKey(cutoffDate);
 
     final pruned = <String, double>{};
+    for (final entry in overrides.entries) {
+      if (entry.key.compareTo(cutoffStr) >= 0) {
+        pruned[entry.key] = entry.value;
+      }
+    }
+    return pruned;
+  }
+
+  static Map<String, List<DailyTimeBlock>>? _pruneBlockOverrides(
+    Map<String, List<DailyTimeBlock>>? overrides,
+    DateTime now,
+  ) {
+    if (overrides == null || overrides.isEmpty) return overrides;
+
+    final cutoffDate = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: 90));
+    final cutoffStr = _formatDateKey(cutoffDate);
+
+    final pruned = <String, List<DailyTimeBlock>>{};
     for (final entry in overrides.entries) {
       if (entry.key.compareTo(cutoffStr) >= 0) {
         pruned[entry.key] = entry.value;
@@ -146,6 +271,39 @@ class UserSettings {
     final acknowledgedMissedTaskCommunications =
         _pruneAcknowledgedCommunications(parsedAcknowledgedComms, effectiveNow);
 
+    final timeBlocksRaw = json['timeBlocks'] as List<dynamic>?;
+    final timeBlocks = timeBlocksRaw
+        ?.map(
+          (item) => DailyTimeBlock.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+
+    final dailyBlockOverridesRaw = json['dailyBlockOverrides'] as Map?;
+    final parsedBlockOverrides = dailyBlockOverridesRaw != null
+        ? Map<String, dynamic>.from(dailyBlockOverridesRaw).map(
+            (k, v) => MapEntry(
+              k.toString(),
+              (v as List<dynamic>)
+                  .map(
+                    (item) => DailyTimeBlock.fromJson(
+                      Map<String, dynamic>.from(item as Map),
+                    ),
+                  )
+                  .toList(),
+            ),
+          )
+        : null;
+    final dailyBlockOverrides = _pruneBlockOverrides(
+      parsedBlockOverrides,
+      effectiveNow,
+    );
+
+    final rawBuffer = (json['planningBufferRatio'] as num?)?.toDouble() ??
+        defaultPlanningBufferRatio;
+    final planningBufferRatio = rawBuffer.clamp(0.0, 0.5);
+
     return UserSettings(
       hoursAvailable: (json['hoursAvailable'] as num?)?.toDouble() ?? 8.0,
       showLastSpawnedDate: json['showLastSpawnedDate'] as bool? ?? false,
@@ -161,6 +319,9 @@ class UserSettings {
       crashReportingEnabled: json['crashReportingEnabled'] as bool? ?? true,
       acknowledgedMissedTaskCommunications:
           acknowledgedMissedTaskCommunications,
+      timeBlocks: timeBlocks,
+      dailyBlockOverrides: dailyBlockOverrides,
+      planningBufferRatio: planningBufferRatio,
     );
   }
 
@@ -172,6 +333,10 @@ class UserSettings {
     );
     final prunedComms = _pruneAcknowledgedCommunications(
       acknowledgedMissedTaskCommunications,
+      effectiveNow,
+    );
+    final prunedBlockOverrides = _pruneBlockOverrides(
+      dailyBlockOverrides,
       effectiveNow,
     );
     return {
@@ -197,6 +362,14 @@ class UserSettings {
       'crashReportingEnabled': crashReportingEnabled,
       if (prunedComms != null)
         'acknowledgedMissedTaskCommunications': prunedComms,
+      if (timeBlocks != null)
+        'timeBlocks': timeBlocks!.map((b) => b.toJson()).toList(),
+      if (prunedBlockOverrides != null)
+        'dailyBlockOverrides': prunedBlockOverrides.map(
+          (k, v) => MapEntry(k, v.map((b) => b.toJson()).toList()),
+        ),
+      if (planningBufferRatio != defaultPlanningBufferRatio)
+        'planningBufferRatio': planningBufferRatio,
     };
   }
 
@@ -214,6 +387,11 @@ class UserSettings {
     bool? telemetryEnabled,
     bool? crashReportingEnabled,
     List<String>? acknowledgedMissedTaskCommunications,
+    List<DailyTimeBlock>? timeBlocks,
+    bool clearTimeBlocks = false,
+    Map<String, List<DailyTimeBlock>>? dailyBlockOverrides,
+    bool clearDailyBlockOverrides = false,
+    double? planningBufferRatio,
     DateTime? now,
   }) {
     final effectiveNow = now ?? CoreClock.now;
@@ -241,6 +419,15 @@ class UserSettings {
             this.acknowledgedMissedTaskCommunications,
         effectiveNow,
       ),
+      timeBlocks: clearTimeBlocks ? null : (timeBlocks ?? this.timeBlocks),
+      dailyBlockOverrides: clearDailyBlockOverrides
+          ? null
+          : _pruneBlockOverrides(
+              dailyBlockOverrides ?? this.dailyBlockOverrides,
+              effectiveNow,
+            ),
+      planningBufferRatio:
+          (planningBufferRatio ?? this.planningBufferRatio).clamp(0.0, 0.5),
     );
   }
 
@@ -266,7 +453,13 @@ class UserSettings {
         const ListEquality().equals(
           acknowledgedMissedTaskCommunications,
           other.acknowledgedMissedTaskCommunications,
-        );
+        ) &&
+        const ListEquality<DailyTimeBlock>()
+            .equals(timeBlocks, other.timeBlocks) &&
+        const MapEquality<String, List<DailyTimeBlock>>(
+          values: ListEquality<DailyTimeBlock>(),
+        ).equals(dailyBlockOverrides, other.dailyBlockOverrides) &&
+        planningBufferRatio == other.planningBufferRatio;
   }
 
   @override
@@ -276,8 +469,8 @@ class UserSettings {
         firstDayOfWeek,
         taskListSort != null ? Object.hashAll(taskListSort!) : null,
         scheduleListSort != null ? Object.hashAll(scheduleListSort!) : null,
-        defaultDailyCapacity?.hashCode,
-        dailyCapacityOverrides?.hashCode,
+        const MapEquality().hash(defaultDailyCapacity),
+        const MapEquality().hash(dailyCapacityOverrides),
         lastCapacityConfirmedWeek,
         showTaskListSortBar,
         showScheduleListSortBar,
@@ -286,5 +479,10 @@ class UserSettings {
         acknowledgedMissedTaskCommunications != null
             ? Object.hashAll(acknowledgedMissedTaskCommunications!)
             : null,
+        timeBlocks != null ? Object.hashAll(timeBlocks!) : null,
+        const MapEquality<String, List<DailyTimeBlock>>(
+          values: ListEquality<DailyTimeBlock>(),
+        ).hash(dailyBlockOverrides),
+        planningBufferRatio,
       );
 }

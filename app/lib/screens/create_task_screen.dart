@@ -217,6 +217,8 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
           preferredBy: formState.preferredBy,
           assignedUserId: formState.assignedUserId,
           skipIfNoCapacity: formState.skipIfNoCapacity,
+          overbookPolicy: formState.overbookPolicy,
+          timeFlexibility: formState.timeFlexibility,
           workflowType: formState.isMealWorkflow ? 'mealWorkflow' : null,
           mealWorkflowConfig: mealWorkflowConfig,
           labelIds: formState.labelIds,
@@ -245,6 +247,10 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
               newWorkflowType: newTask.workflowType,
               newMealWorkflowConfig: newTask.mealWorkflowConfig,
               newSkipIfNoCapacity: newTask.skipIfNoCapacity,
+              newOverbookPolicy: newTask.overbookPolicy,
+              clearOverbookPolicy: newTask.overbookPolicy == null,
+              newTimeFlexibility: newTask.timeFlexibility,
+              clearTimeFlexibility: newTask.timeFlexibility == null,
               newLabelIds: newTask.labelIds,
             );
             await repository
@@ -483,6 +489,10 @@ class _CreateTaskScreenState extends ConsumerState<CreateTaskScreen> {
                     onPriorityChanged: formNotifier.setPriority,
                     skipIfNoCapacity: formState.skipIfNoCapacity,
                     onSkipIfNoCapacityChanged: formNotifier.setSkipIfNoCapacity,
+                    overbookPolicy: formState.overbookPolicy,
+                    onOverbookPolicyChanged: formNotifier.setOverbookPolicy,
+                    timeFlexibility: formState.timeFlexibility,
+                    onTimeFlexibilityChanged: formNotifier.setTimeFlexibility,
                     readOnly: readOnly,
                     isWide: isDesktop,
                   );

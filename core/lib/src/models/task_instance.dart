@@ -53,6 +53,17 @@ class TaskInstance {
   /// Optional external integration binding metadata preserved across sync/re-evaluation.
   final Map<String, dynamic>? integrationBinding;
 
+  /// Original rule occurrence date before a task instance was punted to a
+  /// different [scheduledDate]. Preserved so [SchedulerEngine] recognizes the
+  /// original occurrence slot as already handled and never re-spawns a duplicate.
+  final CivilDay? originalScheduledDate;
+
+  /// Optional planner-assigned start minute `[0, 1439]` within [scheduledDate].
+  final int? plannedStartMinute;
+
+  /// Optional planner-assigned end minute `(plannedStartMinute, 1440]` within [scheduledDate].
+  final int? plannedEndMinute;
+
   TaskInstance({
     String? id,
     required this.scheduleId,
@@ -82,6 +93,9 @@ class TaskInstance {
     DateTime? updatedAt,
     this.labelIds = const [],
     this.integrationBinding,
+    this.originalScheduledDate,
+    this.plannedStartMinute,
+    this.plannedEndMinute,
   })  : id = id ?? TaskInstance.generateId(),
         title = title.trim(),
         description = description.trim(),
@@ -89,6 +103,10 @@ class TaskInstance {
         completedAt = completedAt?.toUtc(),
         completedByUserIds = completedByUserIds ?? const [],
         notificationRelativeTimes = notificationRelativeTimes ?? const [];
+
+  /// Logical occurrence slot date owned by this instance's schedule rule
+  /// (returns [originalScheduledDate] if punted, otherwise [scheduledDate]).
+  CivilDay get ruleSlotDate => originalScheduledDate ?? scheduledDate;
 
   bool isCompletedForUser(String userId) {
     if (familyCompletionMode == FamilyCompletionMode.individual) {
@@ -150,6 +168,21 @@ class TaskInstance {
     } else {
       scheduledDate = CivilDay.fromDateTime(DateTime.now());
     }
+
+    final originalScheduledDateRaw = data['originalScheduledDate'];
+    final CivilDay? originalScheduledDate;
+    if (originalScheduledDateRaw is Map) {
+      originalScheduledDate = CivilDay.fromJson(
+        Map<String, dynamic>.from(originalScheduledDateRaw),
+      );
+    } else if (originalScheduledDateRaw is String) {
+      originalScheduledDate = CivilDay.tryParse(originalScheduledDateRaw);
+    } else {
+      originalScheduledDate = null;
+    }
+
+    final plannedStartMinute = (data['plannedStartMinute'] as num?)?.toInt();
+    final plannedEndMinute = (data['plannedEndMinute'] as num?)?.toInt();
 
     final startRelativeTimeRaw = data['startRelativeTime'] as Map?;
     final startRelativeTime = startRelativeTimeRaw != null
@@ -264,6 +297,9 @@ class TaskInstance {
       updatedAt: updatedAt,
       labelIds: labelIds,
       integrationBinding: integrationBinding,
+      originalScheduledDate: originalScheduledDate,
+      plannedStartMinute: plannedStartMinute,
+      plannedEndMinute: plannedEndMinute,
     );
   }
 
@@ -316,6 +352,10 @@ class TaskInstance {
       'updatedAt': updatedAt,
       'labelIds': labelIds,
       if (integrationBinding != null) 'integrationBinding': integrationBinding,
+      if (originalScheduledDate != null)
+        'originalScheduledDate': originalScheduledDate!.toJson(),
+      if (plannedStartMinute != null) 'plannedStartMinute': plannedStartMinute,
+      if (plannedEndMinute != null) 'plannedEndMinute': plannedEndMinute,
     };
   }
 
@@ -360,6 +400,12 @@ class TaskInstance {
     bool clearLabelIds = false,
     Map<String, dynamic>? integrationBinding,
     bool clearIntegrationBinding = false,
+    CivilDay? originalScheduledDate,
+    bool clearOriginalScheduledDate = false,
+    int? plannedStartMinute,
+    bool clearPlannedStartMinute = false,
+    int? plannedEndMinute,
+    bool clearPlannedEndMinute = false,
   }) {
     return TaskInstance(
       id: id,
@@ -408,6 +454,15 @@ class TaskInstance {
       integrationBinding: clearIntegrationBinding
           ? null
           : (integrationBinding ?? this.integrationBinding),
+      originalScheduledDate: clearOriginalScheduledDate
+          ? null
+          : (originalScheduledDate ?? this.originalScheduledDate),
+      plannedStartMinute: clearPlannedStartMinute
+          ? null
+          : (plannedStartMinute ?? this.plannedStartMinute),
+      plannedEndMinute: clearPlannedEndMinute
+          ? null
+          : (plannedEndMinute ?? this.plannedEndMinute),
     );
   }
 }

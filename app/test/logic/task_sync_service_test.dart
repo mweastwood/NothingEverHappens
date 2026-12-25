@@ -4182,6 +4182,91 @@ void main() {
         expect(reconciled.hasPendingWrites, isFalse);
       },
     );
+
+    test(
+      'B2: clearing nullable planner fields on TaskSchedule and TaskInstance writes explicit nulls to Firestore',
+      () async {
+        final service = TaskSyncService(
+          firestore: firestore,
+          localDataSource: localDataSource,
+          userId: 'user1',
+          isActivePremium: true,
+        );
+        addTearDown(() => service.dispose());
+
+        final t0 = DateTime.utc(2026, 12, 28, 10, 0);
+        final sched = TaskSchedule(
+          id: 'S-plan-sync',
+          title: 'Taxes',
+          description: '',
+          overbookPolicy: OverbookPolicy.mustDo,
+          timeFlexibility: TimeFlexibility.pinned,
+          schedules: const [],
+          updatedAt: t0,
+        );
+        final inst = TaskInstance(
+          id: 'I-plan-sync',
+          scheduleId: sched.id,
+          ruleId: 'R-1',
+          title: 'Taxes',
+          description: '',
+          scheduledDate: const CivilDay(year: 2026, month: 12, day: 29),
+          originalScheduledDate: const CivilDay(year: 2026, month: 12, day: 28),
+          plannedStartMinute: 1140,
+          plannedEndMinute: 1200,
+          startRelativeTime: const RelativeTime(hour: 8, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 22, minute: 0),
+          updatedAt: t0,
+        );
+
+        await localDataSource.saveTask(sched);
+        await localDataSource.markDirty(sched.id);
+        await localDataSource.saveInstance(inst);
+        await localDataSource.markDirty(inst.id);
+        await service.sync();
+
+        // Now clear all 5 nullable fields (Undo / reset to Auto) and re-sync
+        final t1 = DateTime.utc(2026, 12, 28, 10, 5);
+        await localDataSource.saveTask(
+          sched.copyWith(
+            clearOverbookPolicy: true,
+            clearTimeFlexibility: true,
+            updatedAt: t1,
+          ),
+        );
+        await localDataSource.markDirty(sched.id);
+        await localDataSource.saveInstance(
+          inst.copyWith(
+            scheduledDate: const CivilDay(year: 2026, month: 12, day: 28),
+            clearOriginalScheduledDate: true,
+            clearPlannedStartMinute: true,
+            clearPlannedEndMinute: true,
+            updatedAt: t1,
+          ),
+        );
+        await localDataSource.markDirty(inst.id);
+        await service.sync();
+
+        final remoteTaskDoc = await firestore
+            .collection('users')
+            .doc('user1')
+            .collection('tasks')
+            .doc(sched.id)
+            .get();
+        expect(remoteTaskDoc.data()?['overbookPolicy'], isNull);
+        expect(remoteTaskDoc.data()?['timeFlexibility'], isNull);
+
+        final remoteInstDoc = await firestore
+            .collection('users')
+            .doc('user1')
+            .collection('instances')
+            .doc(inst.id)
+            .get();
+        expect(remoteInstDoc.data()?['originalScheduledDate'], isNull);
+        expect(remoteInstDoc.data()?['plannedStartMinute'], isNull);
+        expect(remoteInstDoc.data()?['plannedEndMinute'], isNull);
+      },
+    );
   });
 }
 

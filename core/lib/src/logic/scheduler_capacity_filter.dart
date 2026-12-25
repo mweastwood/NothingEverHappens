@@ -53,6 +53,13 @@ class SchedulerCapacityFilter {
     );
   }
 
+  bool _isBlockManagedDate(UserSettings? userSettings, CivilDay day) {
+    if (userSettings == null) return false;
+    if (userSettings.hasConfiguredTimeBlocks) return true;
+    final overrides = userSettings.dailyBlockOverrides;
+    return overrides != null && overrides.containsKey(day.toIso8601String());
+  }
+
   ({List<TaskInstance> finalToSpawn, List<TaskInstance> finalToUpdate})
       applyCapacityLimits(
     SchedulerEvaluationContext context, {
@@ -75,6 +82,10 @@ class SchedulerCapacityFilter {
     final Set<String> toDeleteSet = toDelete.toSet();
     final Set<String> taskInstanceIds = {for (final x in taskInstances) x.id};
 
+    if (userSettings?.hasConfiguredTimeBlocks == true) {
+      return (finalToSpawn: toSpawn, finalToUpdate: finalToUpdate);
+    }
+
     if (task.skipIfNoCapacity && applyCapacityLimits) {
       final double taskDuration =
           (task.estimatedDuration ?? const Duration()).inMinutes /
@@ -84,6 +95,7 @@ class SchedulerCapacityFilter {
 
       // 1. Process instances already in the DB that are pending or skipped (support skipping and revival)
       for (final inst in taskInstances) {
+        if (_isBlockManagedDate(userSettings, inst.scheduledDate)) continue;
         final isEligibleWindow = _isWithinCapacityWindow(inst, context);
 
         final isMarkedForDelete = toDeleteSet.contains(inst.id);
@@ -141,7 +153,8 @@ class SchedulerCapacityFilter {
 
       // 2. Process toSpawn instances
       for (final inst in toSpawn) {
-        if (inst.status == TaskStatus.pending &&
+        if (!_isBlockManagedDate(userSettings, inst.scheduledDate) &&
+            inst.status == TaskStatus.pending &&
             inst.scheduledDate.compareTo(latestToday) >= 0) {
           final capacity = _capacityForDate(userSettings, inst.scheduledDate);
           final planned = tempPlannedHours[inst.scheduledDate] ?? 0.0;
@@ -162,6 +175,7 @@ class SchedulerCapacityFilter {
         final inst = finalToUpdate[i];
         final wasProcessed = taskInstanceIds.contains(inst.id);
         if (!wasProcessed &&
+            !_isBlockManagedDate(userSettings, inst.scheduledDate) &&
             inst.status == TaskStatus.pending &&
             inst.scheduledDate.compareTo(latestToday) >= 0) {
           final capacity = _capacityForDate(userSettings, inst.scheduledDate);
@@ -178,6 +192,7 @@ class SchedulerCapacityFilter {
       // If skipIfNoCapacity is false and applyCapacityLimits is true, revive only capacity-skipped instances back to pending
       if (!task.skipIfNoCapacity && applyCapacityLimits) {
         for (final inst in taskInstances) {
+          if (_isBlockManagedDate(userSettings, inst.scheduledDate)) continue;
           final isEligibleWindow = _isWithinCapacityWindow(inst, context);
           if (inst.isRevivableByCapacity && isEligibleWindow) {
             final isMarkedForDelete = toDeleteSet.contains(inst.id);

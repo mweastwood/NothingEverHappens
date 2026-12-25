@@ -756,5 +756,178 @@
   "filterReset": "Restablecer",
   "filterApply": "Aplicar",
   "clearFilters": "Borrar filtros",
-  "noTasksMatchingFilters": "Ninguna tarea coincide con los filtros activos."
+  "noTasksMatchingFilters": "Ninguna tarea coincide con los filtros activos.",
+  "protectedBlocksSectionTitle": "Horario diario y tiempo protegido",
+  "protectedBlocksSectionHelper": "Bloquea sueño, trabajo, escuela y tiempo libre protegido suavemente para evitar sobrecargar tu día.",
+  "protectedBlocksNotConfigured": "Aún no configurado — usando {hours}h de capacidad diaria.",
+  "@protectedBlocksNotConfigured": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "protectedBlocksActiveSummary": "{count} bloques activos · {hours}h útiles hoy ({bufferPercent}% margen)",
+  "@protectedBlocksActiveSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "String"
+      },
+      "bufferPercent": {
+        "type": "int"
+      }
+    }
+  },
+  "configureTimeBlocksButton": "Configurar bloques de horario",
+  "useStarterScheduleButton": "Usar horario inicial",
+  "timeBlocksEditorTitle": "Bloques de horario diario",
+  "timeBlocksEditorSubtitle": "Sueño, trabajo y escuela están protegidos estrictamente. Diversión está protegida suavemente frente a tareas flexibles.",
+  "addTimeBlockButton": "Agregar bloque",
+  "editTimeBlockTitle": "Editar bloque de tiempo",
+  "newTimeBlockTitle": "Nuevo bloque de tiempo",
+  "blockLabelField": "Nombre del bloque",
+  "blockCategoryLabel": "Categoría",
+  "blockCategorySleep": "Sueño",
+  "blockCategoryWork": "Trabajo",
+  "blockCategorySchool": "Escuela",
+  "blockCategoryFun": "Diversión y descanso",
+  "blockCategoryCommute": "Traslado",
+  "blockCategoryCustom": "Personalizado",
+  "blockProtectionLabel": "Protección",
+  "blockProtectionHard": "Estricta",
+  "blockProtectionSoft": "Suave",
+  "blockProtectionHardHelper": "Nunca programar tareas dentro de este bloque.",
+  "blockProtectionSoftHelper": "Protegido frente a tareas flexibles; solo se toma prestado para tareas obligatorias con tu confirmación.",
+  "blockDaysLabel": "Días de la semana",
+  "blockDaysEveryDay": "Todos los días",
+  "blockDaysWeekdays": "Entre semana",
+  "blockDaysWeekends": "Fines de semana",
+  "blockStartTimeLabel": "Inicio",
+  "blockEndTimeLabel": "Fin",
+  "blockOvernightTag": "Nocturno",
+  "planningBufferLabel": "Margen de respiro: {percent}%",
+  "@planningBufferLabel": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "planningBufferHelper": "Reserva tiempo libre para que tu día nunca esté saturado.",
+  "usableTodayPreview": "Útil hoy: {hours}h",
+  "@usableTodayPreview": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "saveScheduleButton": "Guardar horario",
+  "dayPlanBannerTitle": "Revisar plan del día",
+  "dayPlanBannerReviewButton": "Revisar plan",
+  "dayPlanBannerDismissTooltip": "Descartar propuesta",
+  "dayPlanProposalTitle": "Plan diario propuesto",
+  "dayPlanProposalSubtitle": "Nada cambia hasta que confirmes. Revisa y desmarca lo que quieras mantener igual.",
+  "dayPlanSectionFunBorrows": "Tiempo de diversión tomado prestado",
+  "dayPlanSectionPunts": "Mover a otro día",
+  "dayPlanSectionSkips": "Omitir hoy (rutinas)",
+  "dayPlanSectionConflicts": "Requiere ajuste manual",
+  "dayPlanApplySelectedButton": "Aplicar seleccionados ({count})",
+  "@dayPlanApplySelectedButton": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanDismissButton": "Descartar",
+  "dayPlanAppliedSnackbar": "Se aplicaron {count} cambios al horario",
+  "@dayPlanAppliedSnackbar": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanUndoneSnackbar": "Cambios de horario deshechos",
+  "dayPlanUndoAction": "Deshacer",
+  "dayPlanSoftBadge": "Suave",
+  "dayPlanBannerMoveCount": "{count} para mover",
+  "@dayPlanBannerMoveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerSkipCount": "{count} para omitir",
+  "@dayPlanBannerSkipCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerFunBorrow": "{minutes}m de diversión prestados",
+  "@dayPlanBannerFunBorrow": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerOverbookedCount": "{count} sobrecargadas",
+  "@dayPlanBannerOverbookedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanTomorrow": "Mañana",
+  "dayPlanReasonPunt": "Mover a {day} a las {time} para evitar sobrecargar el día",
+  "@dayPlanReasonPunt": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dayPlanReasonSkip": "Omitir esta tarea rutinaria hoy para mantenerte dentro de tu tiempo disponible",
+  "dayPlanReasonBorrowFun": "Toma {minutes}m prestados de {blockLabel} ({startTime}–{endTime}) para una tarea obligatoria",
+  "@dayPlanReasonBorrowFun": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "blockLabel": {
+        "type": "String"
+      },
+      "startTime": {
+        "type": "String"
+      },
+      "endTime": {
+        "type": "String"
+      }
+    }
+  },
+  "dayPlanReasonConflict": "No cabe en el tiempo libre restante — ajusta tu horario o pide ayuda",
+  "blockInvalidZeroDuration": "La hora de inicio y fin no pueden ser iguales",
+  "editTimeBlockTooltip": "Editar bloque de tiempo",
+  "deleteTimeBlockTooltip": "Eliminar bloque de tiempo",
+  "overbookPolicyLabel": "Cuando el día esté lleno",
+  "overbookPolicyAuto": "Auto",
+  "overbookPolicyMustDo": "Obligatoria",
+  "overbookPolicyPunt": "Mover a otro día",
+  "overbookPolicySkip": "Omitir hoy",
+  "timeFlexibilityLabel": "Ubicación en el día",
+  "timeFlexibilityAuto": "Auto",
+  "timeFlexibilityWindowed": "Flexible",
+  "timeFlexibilityPinned": "Hora fija"
 }

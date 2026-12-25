@@ -3547,6 +3547,441 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No tasks match the active filters.'**
   String get noTasksMatchingFilters;
+
+  /// No description provided for @protectedBlocksSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily Schedule & Protected Time'**
+  String get protectedBlocksSectionTitle;
+
+  /// No description provided for @protectedBlocksSectionHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Block out Sleep, Work, School, and soft-protected Fun time so the planner never overbooks your day.'**
+  String get protectedBlocksSectionHelper;
+
+  /// No description provided for @protectedBlocksNotConfigured.
+  ///
+  /// In en, this message translates to:
+  /// **'Not configured yet — using {hours}h daily capacity.'**
+  String protectedBlocksNotConfigured(String hours);
+
+  /// No description provided for @protectedBlocksActiveSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} active blocks · {hours}h usable today ({bufferPercent}% buffer)'**
+  String protectedBlocksActiveSummary(
+    int count,
+    String hours,
+    int bufferPercent,
+  );
+
+  /// No description provided for @configureTimeBlocksButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure Schedule Blocks'**
+  String get configureTimeBlocksButton;
+
+  /// No description provided for @useStarterScheduleButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Use Starter Schedule'**
+  String get useStarterScheduleButton;
+
+  /// No description provided for @timeBlocksEditorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily Schedule Blocks'**
+  String get timeBlocksEditorTitle;
+
+  /// No description provided for @timeBlocksEditorSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sleep, Work, and School are hard-protected. Fun is soft-protected ahead of flexible chores.'**
+  String get timeBlocksEditorSubtitle;
+
+  /// No description provided for @addTimeBlockButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Block'**
+  String get addTimeBlockButton;
+
+  /// No description provided for @editTimeBlockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Time Block'**
+  String get editTimeBlockTitle;
+
+  /// No description provided for @newTimeBlockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New Time Block'**
+  String get newTimeBlockTitle;
+
+  /// No description provided for @blockLabelField.
+  ///
+  /// In en, this message translates to:
+  /// **'Block Name'**
+  String get blockLabelField;
+
+  /// No description provided for @blockCategoryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get blockCategoryLabel;
+
+  /// No description provided for @blockCategorySleep.
+  ///
+  /// In en, this message translates to:
+  /// **'Sleep'**
+  String get blockCategorySleep;
+
+  /// No description provided for @blockCategoryWork.
+  ///
+  /// In en, this message translates to:
+  /// **'Work'**
+  String get blockCategoryWork;
+
+  /// No description provided for @blockCategorySchool.
+  ///
+  /// In en, this message translates to:
+  /// **'School'**
+  String get blockCategorySchool;
+
+  /// No description provided for @blockCategoryFun.
+  ///
+  /// In en, this message translates to:
+  /// **'Fun & Recharge'**
+  String get blockCategoryFun;
+
+  /// No description provided for @blockCategoryCommute.
+  ///
+  /// In en, this message translates to:
+  /// **'Commute'**
+  String get blockCategoryCommute;
+
+  /// No description provided for @blockCategoryCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get blockCategoryCustom;
+
+  /// No description provided for @blockProtectionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Protection'**
+  String get blockProtectionLabel;
+
+  /// No description provided for @blockProtectionHard.
+  ///
+  /// In en, this message translates to:
+  /// **'Hard'**
+  String get blockProtectionHard;
+
+  /// No description provided for @blockProtectionSoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get blockProtectionSoft;
+
+  /// No description provided for @blockProtectionHardHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Never schedule chores inside this block.'**
+  String get blockProtectionHardHelper;
+
+  /// No description provided for @blockProtectionSoftHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected ahead of flexible chores; only borrowed for must-do deadlines with your confirmation.'**
+  String get blockProtectionSoftHelper;
+
+  /// No description provided for @blockDaysLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Days of Week'**
+  String get blockDaysLabel;
+
+  /// No description provided for @blockDaysEveryDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get blockDaysEveryDay;
+
+  /// No description provided for @blockDaysWeekdays.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekdays'**
+  String get blockDaysWeekdays;
+
+  /// No description provided for @blockDaysWeekends.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekends'**
+  String get blockDaysWeekends;
+
+  /// No description provided for @blockStartTimeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get blockStartTimeLabel;
+
+  /// No description provided for @blockEndTimeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get blockEndTimeLabel;
+
+  /// No description provided for @blockOvernightTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Overnight'**
+  String get blockOvernightTag;
+
+  /// No description provided for @planningBufferLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Breathing-room buffer: {percent}%'**
+  String planningBufferLabel(int percent);
+
+  /// No description provided for @planningBufferHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserves open time so your day is never packed wall-to-wall.'**
+  String get planningBufferHelper;
+
+  /// No description provided for @usableTodayPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Usable today: {hours}h'**
+  String usableTodayPreview(String hours);
+
+  /// No description provided for @saveScheduleButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Schedule'**
+  String get saveScheduleButton;
+
+  /// No description provided for @dayPlanBannerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Day Plan'**
+  String get dayPlanBannerTitle;
+
+  /// No description provided for @dayPlanBannerReviewButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Review Plan'**
+  String get dayPlanBannerReviewButton;
+
+  /// No description provided for @dayPlanBannerDismissTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss proposal'**
+  String get dayPlanBannerDismissTooltip;
+
+  /// No description provided for @dayPlanProposalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed Day Plan'**
+  String get dayPlanProposalTitle;
+
+  /// No description provided for @dayPlanProposalSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing changes until you confirm. Review and uncheck anything you want to keep as-is.'**
+  String get dayPlanProposalSubtitle;
+
+  /// No description provided for @dayPlanSectionFunBorrows.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft-Protected Fun Borrowed'**
+  String get dayPlanSectionFunBorrows;
+
+  /// No description provided for @dayPlanSectionPunts.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Another Day'**
+  String get dayPlanSectionPunts;
+
+  /// No description provided for @dayPlanSectionSkips.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip Today (Routines)'**
+  String get dayPlanSectionSkips;
+
+  /// No description provided for @dayPlanSectionConflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs Manual Adjustment'**
+  String get dayPlanSectionConflicts;
+
+  /// No description provided for @dayPlanApplySelectedButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply Selected ({count})'**
+  String dayPlanApplySelectedButton(int count);
+
+  /// No description provided for @dayPlanDismissButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dayPlanDismissButton;
+
+  /// No description provided for @dayPlanAppliedSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied {count} schedule changes'**
+  String dayPlanAppliedSnackbar(int count);
+
+  /// No description provided for @dayPlanUndoneSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule changes undone'**
+  String get dayPlanUndoneSnackbar;
+
+  /// No description provided for @dayPlanUndoAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get dayPlanUndoAction;
+
+  /// No description provided for @dayPlanSoftBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get dayPlanSoftBadge;
+
+  /// No description provided for @dayPlanBannerMoveCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} to move'**
+  String dayPlanBannerMoveCount(int count);
+
+  /// No description provided for @dayPlanBannerSkipCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} to skip'**
+  String dayPlanBannerSkipCount(int count);
+
+  /// No description provided for @dayPlanBannerFunBorrow.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes}m Fun borrow'**
+  String dayPlanBannerFunBorrow(int minutes);
+
+  /// No description provided for @dayPlanBannerOverbookedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} overbooked'**
+  String dayPlanBannerOverbookedCount(int count);
+
+  /// No description provided for @dayPlanTomorrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow'**
+  String get dayPlanTomorrow;
+
+  /// No description provided for @dayPlanReasonPunt.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to {day} at {time} to avoid overbooking'**
+  String dayPlanReasonPunt(String day, String time);
+
+  /// No description provided for @dayPlanReasonSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip routine task today to stay within your available time'**
+  String get dayPlanReasonSkip;
+
+  /// No description provided for @dayPlanReasonBorrowFun.
+  ///
+  /// In en, this message translates to:
+  /// **'Borrows {minutes}m from {blockLabel} ({startTime}–{endTime}) for must-do task'**
+  String dayPlanReasonBorrowFun(
+    int minutes,
+    String blockLabel,
+    String startTime,
+    String endTime,
+  );
+
+  /// No description provided for @dayPlanReasonConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Does not fit in remaining open time — adjust your schedule or ask for help'**
+  String get dayPlanReasonConflict;
+
+  /// No description provided for @blockInvalidZeroDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Start and end times cannot be the same'**
+  String get blockInvalidZeroDuration;
+
+  /// No description provided for @editTimeBlockTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit time block'**
+  String get editTimeBlockTooltip;
+
+  /// No description provided for @deleteTimeBlockTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete time block'**
+  String get deleteTimeBlockTooltip;
+
+  /// No description provided for @overbookPolicyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'When day is full'**
+  String get overbookPolicyLabel;
+
+  /// No description provided for @overbookPolicyAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get overbookPolicyAuto;
+
+  /// No description provided for @overbookPolicyMustDo.
+  ///
+  /// In en, this message translates to:
+  /// **'Must do'**
+  String get overbookPolicyMustDo;
+
+  /// No description provided for @overbookPolicyPunt.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to another day'**
+  String get overbookPolicyPunt;
+
+  /// No description provided for @overbookPolicySkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip today'**
+  String get overbookPolicySkip;
+
+  /// No description provided for @timeFlexibilityLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Time placement'**
+  String get timeFlexibilityLabel;
+
+  /// No description provided for @timeFlexibilityAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get timeFlexibilityAuto;
+
+  /// No description provided for @timeFlexibilityWindowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Flexible'**
+  String get timeFlexibilityWindowed;
+
+  /// No description provided for @timeFlexibilityPinned.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixed time'**
+  String get timeFlexibilityPinned;
 }
 
 class _AppLocalizationsDelegate

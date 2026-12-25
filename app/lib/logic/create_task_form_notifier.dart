@@ -18,6 +18,8 @@ class CreateTaskFormState {
   final Map<String, bool> preferredBy;
   final String? assignedUserId;
   final bool skipIfNoCapacity;
+  final OverbookPolicy? overbookPolicy;
+  final TimeFlexibility? timeFlexibility;
   final bool isExperimentalExpanded;
   final bool isMealWorkflow;
   final TimeOfDay selectTime;
@@ -37,6 +39,8 @@ class CreateTaskFormState {
     this.preferredBy = const {},
     this.assignedUserId,
     this.skipIfNoCapacity = false,
+    this.overbookPolicy,
+    this.timeFlexibility,
     this.isExperimentalExpanded = false,
     this.isMealWorkflow = false,
     this.selectTime = const TimeOfDay(hour: 10, minute: 0),
@@ -128,6 +132,8 @@ class CreateTaskFormState {
       preferredBy: Map<String, bool>.from(sourceTask.preferredBy),
       assignedUserId: sourceTask.assignedUserId,
       skipIfNoCapacity: sourceTask.skipIfNoCapacity,
+      overbookPolicy: sourceTask.overbookPolicy,
+      timeFlexibility: sourceTask.timeFlexibility,
       isMealWorkflow: isMealWorkflow,
       selectTime: selectTime,
       shopTime: shopTime,
@@ -173,6 +179,8 @@ class CreateTaskFormState {
     Map<String, bool>? preferredBy,
     Object? assignedUserId = _undefined,
     bool? skipIfNoCapacity,
+    Object? overbookPolicy = _undefined,
+    Object? timeFlexibility = _undefined,
     bool? isExperimentalExpanded,
     bool? isMealWorkflow,
     TimeOfDay? selectTime,
@@ -196,6 +204,12 @@ class CreateTaskFormState {
           ? this.assignedUserId
           : assignedUserId as String?,
       skipIfNoCapacity: skipIfNoCapacity ?? this.skipIfNoCapacity,
+      overbookPolicy: overbookPolicy == _undefined
+          ? this.overbookPolicy
+          : overbookPolicy as OverbookPolicy?,
+      timeFlexibility: timeFlexibility == _undefined
+          ? this.timeFlexibility
+          : timeFlexibility as TimeFlexibility?,
       isExperimentalExpanded:
           isExperimentalExpanded ?? this.isExperimentalExpanded,
       isMealWorkflow: isMealWorkflow ?? this.isMealWorkflow,
@@ -325,6 +339,14 @@ class CreateTaskFormNotifier extends StateNotifier<CreateTaskFormState> {
 
   void setSkipIfNoCapacity(bool skipIfNoCapacity) {
     state = state.copyWith(skipIfNoCapacity: skipIfNoCapacity);
+  }
+
+  void setOverbookPolicy(OverbookPolicy? overbookPolicy) {
+    state = state.copyWith(overbookPolicy: overbookPolicy);
+  }
+
+  void setTimeFlexibility(TimeFlexibility? timeFlexibility) {
+    state = state.copyWith(timeFlexibility: timeFlexibility);
   }
 
   void toggleExperimentalExpanded() {

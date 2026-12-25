@@ -15,6 +15,7 @@ import 'app_snackbar.dart';
 import 'calendar_day_timeline_view.dart';
 import 'calendar_month_card.dart';
 import 'calendar_task_details_sheet.dart';
+import 'day_plan_banner.dart';
 
 final Map<String, DateFormat> _dayHeaderDateFormatCache = {};
 
@@ -172,7 +173,7 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
     final isToday = widget.selectedDay == widget.today;
     final isPast = widget.selectedDay.isBefore(widget.today);
     final capacityHours =
-        widget.userSettings?.getCapacityForDate(
+        widget.userSettings?.getEffectiveCapacityHoursForDate(
           widget.selectedDay.toDateTime(),
         ) ??
         4.0;
@@ -343,6 +344,11 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
           },
         ),
         const Divider(height: 1, thickness: 0.5),
+        if (!isPast)
+          DayPlanBanner(
+            day: widget.selectedDay,
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          ),
         // Mode Content: Agenda or Embedded Timeline
         Expanded(
           child: widget.mode == CalendarDayPaneMode.agenda
@@ -365,6 +371,7 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
                   schedules: widget.schedules,
                   currentUserId: widget.currentUserId,
                   today: widget.today,
+                  userSettings: widget.userSettings,
                   monthTaskCache: widget.monthTaskCache,
                   embedded: true,
                 ),

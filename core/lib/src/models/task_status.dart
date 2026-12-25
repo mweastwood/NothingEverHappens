@@ -27,10 +27,12 @@ enum InstanceStatusReason {
   userCompleted('user_completed'),
   userDismissed('user_dismissed'),
   userModified('user_modified'),
+  userPunted('user_punted'),
   schedulerAutoDismiss('scheduler_auto_dismiss'),
   schedulerPreferNewer('scheduler_prefer_newer'),
   schedulerPreferOlder('scheduler_prefer_older'),
   schedulerCapacityLimit('scheduler_capacity_limit'),
+  schedulerPunted('scheduler_punted'),
   schedulerGenerated('scheduler_generated');
 
   const InstanceStatusReason(this.value);
@@ -38,7 +40,10 @@ enum InstanceStatusReason {
   final String value;
 
   bool get isUserAction =>
-      this == userCompleted || this == userDismissed || this == userModified;
+      this == userCompleted ||
+      this == userDismissed ||
+      this == userModified ||
+      this == userPunted;
 
   bool get isSchedulerAction => !isUserAction;
 

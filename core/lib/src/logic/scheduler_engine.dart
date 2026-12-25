@@ -385,7 +385,7 @@ class SchedulerEngine {
           statusReason: InstanceStatusReason.schedulerAutoDismiss.value,
         );
         toUpdate.add(skippedInst);
-        canonicalByDate[skippedInst.scheduledDate] = skippedInst;
+        canonicalByDate[skippedInst.ruleSlotDate] = skippedInst;
         final idx = canonicalInstances.indexWhere(
           (x) => x.id == skippedInst.id,
         );
@@ -505,12 +505,12 @@ class SchedulerEngine {
     final pending = canonicalInstances
         .where((inst) => inst.status == TaskStatus.pending)
         .toList()
-      ..sort((a, b) => a.scheduledDate.compareTo(b.scheduledDate));
+      ..sort((a, b) => a.ruleSlotDate.compareTo(b.ruleSlotDate));
 
     // 1. Determine the initial baseDate
     CivilDay initialBaseDate;
     if (pending.isNotEmpty) {
-      initialBaseDate = pending.first.scheduledDate;
+      initialBaseDate = pending.first.ruleSlotDate;
     } else {
       final resolved = canonicalInstances
           .where(
@@ -520,9 +520,9 @@ class SchedulerEngine {
                     InstanceStatusReason.schedulerCapacityLimit.value,
           )
           .toList()
-        ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+        ..sort((a, b) => b.ruleSlotDate.compareTo(a.ruleSlotDate));
       final CivilDay? lastResolvedOrSpawnedDate = resolved.isNotEmpty
-          ? resolved.first.scheduledDate
+          ? resolved.first.ruleSlotDate
           : (task.lastSpawnedDate != null &&
                   task.lastSpawnedDate!.compareTo(s.scheduledDate) >= 0
               ? task.lastSpawnedDate
@@ -656,10 +656,10 @@ class SchedulerEngine {
         final pendingAfterMissed = workingInstances.values
             .where((inst) => inst.status == TaskStatus.pending)
             .toList()
-          ..sort((a, b) => a.scheduledDate.compareTo(b.scheduledDate));
+          ..sort((a, b) => a.ruleSlotDate.compareTo(b.ruleSlotDate));
 
         if (pendingAfterMissed.isNotEmpty) {
-          final nextBase = pendingAfterMissed.first.scheduledDate;
+          final nextBase = pendingAfterMissed.first.ruleSlotDate;
           if (nextBase != currentBaseDate) {
             currentBaseDate = nextBase;
             continue;
@@ -697,7 +697,7 @@ class SchedulerEngine {
               (x) =>
                   x.id != inst.id &&
                   !toDelete.contains(x.id) &&
-                  x.scheduledDate == date &&
+                  x.ruleSlotDate == date &&
                   x.status == TaskStatus.pending,
             );
             for (final sibling in pendingSiblings) {
@@ -752,8 +752,8 @@ class SchedulerEngine {
     final futureTargetDates =
         targetDates.where((d) => d.compareTo(today) > 0).toSet();
     for (final inst in pendingInstances) {
-      if (inst.scheduledDate.compareTo(today) > 0 &&
-          !futureTargetDates.contains(inst.scheduledDate)) {
+      if (inst.ruleSlotDate.compareTo(today) > 0 &&
+          !futureTargetDates.contains(inst.ruleSlotDate)) {
         if (!toDelete.contains(inst.id)) {
           toDelete.add(inst.id);
         }
@@ -819,7 +819,7 @@ class SchedulerEngine {
             .where(
               (inst) =>
                   _isInstanceForRule(inst, s, task) &&
-                  inst.scheduledDate == s.scheduledDate,
+                  inst.ruleSlotDate == s.scheduledDate,
             )
             .toList();
         final exists = existingForRule.isNotEmpty;
@@ -833,8 +833,7 @@ class SchedulerEngine {
                   taskInstances.any(
                     (inst) =>
                         _isInstanceForRule(inst, other, task) &&
-                        inst.scheduledDate.compareTo(task.lastSpawnedDate!) ==
-                            0,
+                        inst.ruleSlotDate.compareTo(task.lastSpawnedDate!) == 0,
                   ),
             );
         final alreadySpawned = task.lastSpawnedDate != null &&

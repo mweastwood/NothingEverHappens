@@ -1212,5 +1212,178 @@
   "filterReset": "Reset",
   "filterApply": "Apply",
   "clearFilters": "Clear filters",
-  "noTasksMatchingFilters": "No tasks match the active filters."
+  "noTasksMatchingFilters": "No tasks match the active filters.",
+  "protectedBlocksSectionTitle": "Daily Schedule & Protected Time",
+  "protectedBlocksSectionHelper": "Block out Sleep, Work, School, and soft-protected Fun time so the planner never overbooks your day.",
+  "protectedBlocksNotConfigured": "Not configured yet — using {hours}h daily capacity.",
+  "@protectedBlocksNotConfigured": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "protectedBlocksActiveSummary": "{count} active blocks · {hours}h usable today ({bufferPercent}% buffer)",
+  "@protectedBlocksActiveSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "String"
+      },
+      "bufferPercent": {
+        "type": "int"
+      }
+    }
+  },
+  "configureTimeBlocksButton": "Configure Schedule Blocks",
+  "useStarterScheduleButton": "Use Starter Schedule",
+  "timeBlocksEditorTitle": "Daily Schedule Blocks",
+  "timeBlocksEditorSubtitle": "Sleep, Work, and School are hard-protected. Fun is soft-protected ahead of flexible chores.",
+  "addTimeBlockButton": "Add Block",
+  "editTimeBlockTitle": "Edit Time Block",
+  "newTimeBlockTitle": "New Time Block",
+  "blockLabelField": "Block Name",
+  "blockCategoryLabel": "Category",
+  "blockCategorySleep": "Sleep",
+  "blockCategoryWork": "Work",
+  "blockCategorySchool": "School",
+  "blockCategoryFun": "Fun & Recharge",
+  "blockCategoryCommute": "Commute",
+  "blockCategoryCustom": "Custom",
+  "blockProtectionLabel": "Protection",
+  "blockProtectionHard": "Hard",
+  "blockProtectionSoft": "Soft",
+  "blockProtectionHardHelper": "Never schedule chores inside this block.",
+  "blockProtectionSoftHelper": "Protected ahead of flexible chores; only borrowed for must-do deadlines with your confirmation.",
+  "blockDaysLabel": "Days of Week",
+  "blockDaysEveryDay": "Every day",
+  "blockDaysWeekdays": "Weekdays",
+  "blockDaysWeekends": "Weekends",
+  "blockStartTimeLabel": "Start",
+  "blockEndTimeLabel": "End",
+  "blockOvernightTag": "Overnight",
+  "planningBufferLabel": "Breathing-room buffer: {percent}%",
+  "@planningBufferLabel": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "planningBufferHelper": "Reserves open time so your day is never packed wall-to-wall.",
+  "usableTodayPreview": "Usable today: {hours}h",
+  "@usableTodayPreview": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "saveScheduleButton": "Save Schedule",
+  "dayPlanBannerTitle": "Review Day Plan",
+  "dayPlanBannerReviewButton": "Review Plan",
+  "dayPlanBannerDismissTooltip": "Dismiss proposal",
+  "dayPlanProposalTitle": "Proposed Day Plan",
+  "dayPlanProposalSubtitle": "Nothing changes until you confirm. Review and uncheck anything you want to keep as-is.",
+  "dayPlanSectionFunBorrows": "Soft-Protected Fun Borrowed",
+  "dayPlanSectionPunts": "Move to Another Day",
+  "dayPlanSectionSkips": "Skip Today (Routines)",
+  "dayPlanSectionConflicts": "Needs Manual Adjustment",
+  "dayPlanApplySelectedButton": "Apply Selected ({count})",
+  "@dayPlanApplySelectedButton": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanDismissButton": "Dismiss",
+  "dayPlanAppliedSnackbar": "Applied {count} schedule changes",
+  "@dayPlanAppliedSnackbar": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanUndoneSnackbar": "Schedule changes undone",
+  "dayPlanUndoAction": "Undo",
+  "dayPlanSoftBadge": "Soft",
+  "dayPlanBannerMoveCount": "{count} to move",
+  "@dayPlanBannerMoveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerSkipCount": "{count} to skip",
+  "@dayPlanBannerSkipCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerFunBorrow": "{minutes}m Fun borrow",
+  "@dayPlanBannerFunBorrow": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanBannerOverbookedCount": "{count} overbooked",
+  "@dayPlanBannerOverbookedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayPlanTomorrow": "Tomorrow",
+  "dayPlanReasonPunt": "Move to {day} at {time} to avoid overbooking",
+  "@dayPlanReasonPunt": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dayPlanReasonSkip": "Skip routine task today to stay within your available time",
+  "dayPlanReasonBorrowFun": "Borrows {minutes}m from {blockLabel} ({startTime}–{endTime}) for must-do task",
+  "@dayPlanReasonBorrowFun": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "blockLabel": {
+        "type": "String"
+      },
+      "startTime": {
+        "type": "String"
+      },
+      "endTime": {
+        "type": "String"
+      }
+    }
+  },
+  "dayPlanReasonConflict": "Does not fit in remaining open time — adjust your schedule or ask for help",
+  "blockInvalidZeroDuration": "Start and end times cannot be the same",
+  "editTimeBlockTooltip": "Edit time block",
+  "deleteTimeBlockTooltip": "Delete time block",
+  "overbookPolicyLabel": "When day is full",
+  "overbookPolicyAuto": "Auto",
+  "overbookPolicyMustDo": "Must do",
+  "overbookPolicyPunt": "Move to another day",
+  "overbookPolicySkip": "Skip today",
+  "timeFlexibilityLabel": "Time placement",
+  "timeFlexibilityAuto": "Auto",
+  "timeFlexibilityWindowed": "Flexible",
+  "timeFlexibilityPinned": "Fixed time"
 }

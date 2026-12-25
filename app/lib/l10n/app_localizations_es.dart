@@ -2069,4 +2069,259 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get noTasksMatchingFilters =>
       'Ninguna tarea coincide con los filtros activos.';
+
+  @override
+  String get protectedBlocksSectionTitle => 'Horario diario y tiempo protegido';
+
+  @override
+  String get protectedBlocksSectionHelper =>
+      'Bloquea sueño, trabajo, escuela y tiempo libre protegido suavemente para evitar sobrecargar tu día.';
+
+  @override
+  String protectedBlocksNotConfigured(String hours) {
+    return 'Aún no configurado — usando ${hours}h de capacidad diaria.';
+  }
+
+  @override
+  String protectedBlocksActiveSummary(
+    int count,
+    String hours,
+    int bufferPercent,
+  ) {
+    return '$count bloques activos · ${hours}h útiles hoy ($bufferPercent% margen)';
+  }
+
+  @override
+  String get configureTimeBlocksButton => 'Configurar bloques de horario';
+
+  @override
+  String get useStarterScheduleButton => 'Usar horario inicial';
+
+  @override
+  String get timeBlocksEditorTitle => 'Bloques de horario diario';
+
+  @override
+  String get timeBlocksEditorSubtitle =>
+      'Sueño, trabajo y escuela están protegidos estrictamente. Diversión está protegida suavemente frente a tareas flexibles.';
+
+  @override
+  String get addTimeBlockButton => 'Agregar bloque';
+
+  @override
+  String get editTimeBlockTitle => 'Editar bloque de tiempo';
+
+  @override
+  String get newTimeBlockTitle => 'Nuevo bloque de tiempo';
+
+  @override
+  String get blockLabelField => 'Nombre del bloque';
+
+  @override
+  String get blockCategoryLabel => 'Categoría';
+
+  @override
+  String get blockCategorySleep => 'Sueño';
+
+  @override
+  String get blockCategoryWork => 'Trabajo';
+
+  @override
+  String get blockCategorySchool => 'Escuela';
+
+  @override
+  String get blockCategoryFun => 'Diversión y descanso';
+
+  @override
+  String get blockCategoryCommute => 'Traslado';
+
+  @override
+  String get blockCategoryCustom => 'Personalizado';
+
+  @override
+  String get blockProtectionLabel => 'Protección';
+
+  @override
+  String get blockProtectionHard => 'Estricta';
+
+  @override
+  String get blockProtectionSoft => 'Suave';
+
+  @override
+  String get blockProtectionHardHelper =>
+      'Nunca programar tareas dentro de este bloque.';
+
+  @override
+  String get blockProtectionSoftHelper =>
+      'Protegido frente a tareas flexibles; solo se toma prestado para tareas obligatorias con tu confirmación.';
+
+  @override
+  String get blockDaysLabel => 'Días de la semana';
+
+  @override
+  String get blockDaysEveryDay => 'Todos los días';
+
+  @override
+  String get blockDaysWeekdays => 'Entre semana';
+
+  @override
+  String get blockDaysWeekends => 'Fines de semana';
+
+  @override
+  String get blockStartTimeLabel => 'Inicio';
+
+  @override
+  String get blockEndTimeLabel => 'Fin';
+
+  @override
+  String get blockOvernightTag => 'Nocturno';
+
+  @override
+  String planningBufferLabel(int percent) {
+    return 'Margen de respiro: $percent%';
+  }
+
+  @override
+  String get planningBufferHelper =>
+      'Reserva tiempo libre para que tu día nunca esté saturado.';
+
+  @override
+  String usableTodayPreview(String hours) {
+    return 'Útil hoy: ${hours}h';
+  }
+
+  @override
+  String get saveScheduleButton => 'Guardar horario';
+
+  @override
+  String get dayPlanBannerTitle => 'Revisar plan del día';
+
+  @override
+  String get dayPlanBannerReviewButton => 'Revisar plan';
+
+  @override
+  String get dayPlanBannerDismissTooltip => 'Descartar propuesta';
+
+  @override
+  String get dayPlanProposalTitle => 'Plan diario propuesto';
+
+  @override
+  String get dayPlanProposalSubtitle =>
+      'Nada cambia hasta que confirmes. Revisa y desmarca lo que quieras mantener igual.';
+
+  @override
+  String get dayPlanSectionFunBorrows => 'Tiempo de diversión tomado prestado';
+
+  @override
+  String get dayPlanSectionPunts => 'Mover a otro día';
+
+  @override
+  String get dayPlanSectionSkips => 'Omitir hoy (rutinas)';
+
+  @override
+  String get dayPlanSectionConflicts => 'Requiere ajuste manual';
+
+  @override
+  String dayPlanApplySelectedButton(int count) {
+    return 'Aplicar seleccionados ($count)';
+  }
+
+  @override
+  String get dayPlanDismissButton => 'Descartar';
+
+  @override
+  String dayPlanAppliedSnackbar(int count) {
+    return 'Se aplicaron $count cambios al horario';
+  }
+
+  @override
+  String get dayPlanUndoneSnackbar => 'Cambios de horario deshechos';
+
+  @override
+  String get dayPlanUndoAction => 'Deshacer';
+
+  @override
+  String get dayPlanSoftBadge => 'Suave';
+
+  @override
+  String dayPlanBannerMoveCount(int count) {
+    return '$count para mover';
+  }
+
+  @override
+  String dayPlanBannerSkipCount(int count) {
+    return '$count para omitir';
+  }
+
+  @override
+  String dayPlanBannerFunBorrow(int minutes) {
+    return '${minutes}m de diversión prestados';
+  }
+
+  @override
+  String dayPlanBannerOverbookedCount(int count) {
+    return '$count sobrecargadas';
+  }
+
+  @override
+  String get dayPlanTomorrow => 'Mañana';
+
+  @override
+  String dayPlanReasonPunt(String day, String time) {
+    return 'Mover a $day a las $time para evitar sobrecargar el día';
+  }
+
+  @override
+  String get dayPlanReasonSkip =>
+      'Omitir esta tarea rutinaria hoy para mantenerte dentro de tu tiempo disponible';
+
+  @override
+  String dayPlanReasonBorrowFun(
+    int minutes,
+    String blockLabel,
+    String startTime,
+    String endTime,
+  ) {
+    return 'Toma ${minutes}m prestados de $blockLabel ($startTime–$endTime) para una tarea obligatoria';
+  }
+
+  @override
+  String get dayPlanReasonConflict =>
+      'No cabe en el tiempo libre restante — ajusta tu horario o pide ayuda';
+
+  @override
+  String get blockInvalidZeroDuration =>
+      'La hora de inicio y fin no pueden ser iguales';
+
+  @override
+  String get editTimeBlockTooltip => 'Editar bloque de tiempo';
+
+  @override
+  String get deleteTimeBlockTooltip => 'Eliminar bloque de tiempo';
+
+  @override
+  String get overbookPolicyLabel => 'Cuando el día esté lleno';
+
+  @override
+  String get overbookPolicyAuto => 'Auto';
+
+  @override
+  String get overbookPolicyMustDo => 'Obligatoria';
+
+  @override
+  String get overbookPolicyPunt => 'Mover a otro día';
+
+  @override
+  String get overbookPolicySkip => 'Omitir hoy';
+
+  @override
+  String get timeFlexibilityLabel => 'Ubicación en el día';
+
+  @override
+  String get timeFlexibilityAuto => 'Auto';
+
+  @override
+  String get timeFlexibilityWindowed => 'Flexible';
+
+  @override
+  String get timeFlexibilityPinned => 'Hora fija';
 }

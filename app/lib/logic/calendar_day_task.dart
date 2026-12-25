@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_clock.dart';
 import 'civil_day.dart';
+import 'day_plan_solver.dart';
 import 'relative_time.dart';
 import 'task_instance.dart';
 import 'task_label.dart';
@@ -36,9 +37,12 @@ class CalendarDayTask {
 
   Duration? get estimatedDuration => schedule?.estimatedDuration;
 
-  /// Effective duration in minutes, defaulting to 30 minutes when unset.
+  /// Effective duration in minutes, defaulting to
+  /// [DayPlanSolver.defaultUnestimatedDurationMinutes] when unset.
   int get effectiveDurationMinutes =>
-      (schedule?.estimatedDuration?.inMinutes ?? 30).clamp(5, 1440);
+      (schedule?.estimatedDuration?.inMinutes ??
+              DayPlanSolver.defaultUnestimatedDurationMinutes)
+          .clamp(5, 1440);
 
   /// Label IDs associated with this task (instance overrides schedule if non-empty).
   List<String> get labelIds {

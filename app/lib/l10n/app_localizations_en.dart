@@ -2049,4 +2049,259 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noTasksMatchingFilters => 'No tasks match the active filters.';
+
+  @override
+  String get protectedBlocksSectionTitle => 'Daily Schedule & Protected Time';
+
+  @override
+  String get protectedBlocksSectionHelper =>
+      'Block out Sleep, Work, School, and soft-protected Fun time so the planner never overbooks your day.';
+
+  @override
+  String protectedBlocksNotConfigured(String hours) {
+    return 'Not configured yet — using ${hours}h daily capacity.';
+  }
+
+  @override
+  String protectedBlocksActiveSummary(
+    int count,
+    String hours,
+    int bufferPercent,
+  ) {
+    return '$count active blocks · ${hours}h usable today ($bufferPercent% buffer)';
+  }
+
+  @override
+  String get configureTimeBlocksButton => 'Configure Schedule Blocks';
+
+  @override
+  String get useStarterScheduleButton => 'Use Starter Schedule';
+
+  @override
+  String get timeBlocksEditorTitle => 'Daily Schedule Blocks';
+
+  @override
+  String get timeBlocksEditorSubtitle =>
+      'Sleep, Work, and School are hard-protected. Fun is soft-protected ahead of flexible chores.';
+
+  @override
+  String get addTimeBlockButton => 'Add Block';
+
+  @override
+  String get editTimeBlockTitle => 'Edit Time Block';
+
+  @override
+  String get newTimeBlockTitle => 'New Time Block';
+
+  @override
+  String get blockLabelField => 'Block Name';
+
+  @override
+  String get blockCategoryLabel => 'Category';
+
+  @override
+  String get blockCategorySleep => 'Sleep';
+
+  @override
+  String get blockCategoryWork => 'Work';
+
+  @override
+  String get blockCategorySchool => 'School';
+
+  @override
+  String get blockCategoryFun => 'Fun & Recharge';
+
+  @override
+  String get blockCategoryCommute => 'Commute';
+
+  @override
+  String get blockCategoryCustom => 'Custom';
+
+  @override
+  String get blockProtectionLabel => 'Protection';
+
+  @override
+  String get blockProtectionHard => 'Hard';
+
+  @override
+  String get blockProtectionSoft => 'Soft';
+
+  @override
+  String get blockProtectionHardHelper =>
+      'Never schedule chores inside this block.';
+
+  @override
+  String get blockProtectionSoftHelper =>
+      'Protected ahead of flexible chores; only borrowed for must-do deadlines with your confirmation.';
+
+  @override
+  String get blockDaysLabel => 'Days of Week';
+
+  @override
+  String get blockDaysEveryDay => 'Every day';
+
+  @override
+  String get blockDaysWeekdays => 'Weekdays';
+
+  @override
+  String get blockDaysWeekends => 'Weekends';
+
+  @override
+  String get blockStartTimeLabel => 'Start';
+
+  @override
+  String get blockEndTimeLabel => 'End';
+
+  @override
+  String get blockOvernightTag => 'Overnight';
+
+  @override
+  String planningBufferLabel(int percent) {
+    return 'Breathing-room buffer: $percent%';
+  }
+
+  @override
+  String get planningBufferHelper =>
+      'Reserves open time so your day is never packed wall-to-wall.';
+
+  @override
+  String usableTodayPreview(String hours) {
+    return 'Usable today: ${hours}h';
+  }
+
+  @override
+  String get saveScheduleButton => 'Save Schedule';
+
+  @override
+  String get dayPlanBannerTitle => 'Review Day Plan';
+
+  @override
+  String get dayPlanBannerReviewButton => 'Review Plan';
+
+  @override
+  String get dayPlanBannerDismissTooltip => 'Dismiss proposal';
+
+  @override
+  String get dayPlanProposalTitle => 'Proposed Day Plan';
+
+  @override
+  String get dayPlanProposalSubtitle =>
+      'Nothing changes until you confirm. Review and uncheck anything you want to keep as-is.';
+
+  @override
+  String get dayPlanSectionFunBorrows => 'Soft-Protected Fun Borrowed';
+
+  @override
+  String get dayPlanSectionPunts => 'Move to Another Day';
+
+  @override
+  String get dayPlanSectionSkips => 'Skip Today (Routines)';
+
+  @override
+  String get dayPlanSectionConflicts => 'Needs Manual Adjustment';
+
+  @override
+  String dayPlanApplySelectedButton(int count) {
+    return 'Apply Selected ($count)';
+  }
+
+  @override
+  String get dayPlanDismissButton => 'Dismiss';
+
+  @override
+  String dayPlanAppliedSnackbar(int count) {
+    return 'Applied $count schedule changes';
+  }
+
+  @override
+  String get dayPlanUndoneSnackbar => 'Schedule changes undone';
+
+  @override
+  String get dayPlanUndoAction => 'Undo';
+
+  @override
+  String get dayPlanSoftBadge => 'Soft';
+
+  @override
+  String dayPlanBannerMoveCount(int count) {
+    return '$count to move';
+  }
+
+  @override
+  String dayPlanBannerSkipCount(int count) {
+    return '$count to skip';
+  }
+
+  @override
+  String dayPlanBannerFunBorrow(int minutes) {
+    return '${minutes}m Fun borrow';
+  }
+
+  @override
+  String dayPlanBannerOverbookedCount(int count) {
+    return '$count overbooked';
+  }
+
+  @override
+  String get dayPlanTomorrow => 'Tomorrow';
+
+  @override
+  String dayPlanReasonPunt(String day, String time) {
+    return 'Move to $day at $time to avoid overbooking';
+  }
+
+  @override
+  String get dayPlanReasonSkip =>
+      'Skip routine task today to stay within your available time';
+
+  @override
+  String dayPlanReasonBorrowFun(
+    int minutes,
+    String blockLabel,
+    String startTime,
+    String endTime,
+  ) {
+    return 'Borrows ${minutes}m from $blockLabel ($startTime–$endTime) for must-do task';
+  }
+
+  @override
+  String get dayPlanReasonConflict =>
+      'Does not fit in remaining open time — adjust your schedule or ask for help';
+
+  @override
+  String get blockInvalidZeroDuration =>
+      'Start and end times cannot be the same';
+
+  @override
+  String get editTimeBlockTooltip => 'Edit time block';
+
+  @override
+  String get deleteTimeBlockTooltip => 'Delete time block';
+
+  @override
+  String get overbookPolicyLabel => 'When day is full';
+
+  @override
+  String get overbookPolicyAuto => 'Auto';
+
+  @override
+  String get overbookPolicyMustDo => 'Must do';
+
+  @override
+  String get overbookPolicyPunt => 'Move to another day';
+
+  @override
+  String get overbookPolicySkip => 'Skip today';
+
+  @override
+  String get timeFlexibilityLabel => 'Time placement';
+
+  @override
+  String get timeFlexibilityAuto => 'Auto';
+
+  @override
+  String get timeFlexibilityWindowed => 'Flexible';
+
+  @override
+  String get timeFlexibilityPinned => 'Fixed time';
 }

@@ -18,6 +18,7 @@ import '../widgets/system_task_widget.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/edit_capacity_sheet.dart';
 import '../widgets/default_capacity_template_sheet.dart';
+import '../widgets/day_plan_banner.dart';
 import '../logic/system_tasks/system_task_providers.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -106,12 +107,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: 16),
           ],
 
+          DayPlanBanner(
+            day: CivilDay.fromDateTime(today),
+            margin: const EdgeInsets.only(bottom: 16),
+          ),
+
           // Combined Activity & Capacity Timeline Card
           Builder(
             builder: (context) {
               final timelineStats = ref.watch(personalTimelineStatsProvider);
               final daysData = timelineDays.map((date) {
-                final capacity = settings.getCapacityForDate(date);
+                final capacity = settings.getEffectiveCapacityHoursForDate(
+                  date,
+                );
                 final day = CivilDay.fromDateTime(date);
                 final plannedMinutes = plannedMinutesPerDay[day] ?? 0.0;
                 final dateStr = FormatUtils.formatIsoDate(date);

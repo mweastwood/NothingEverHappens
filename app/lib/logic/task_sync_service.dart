@@ -899,6 +899,8 @@ class TaskSyncService {
       'appLaunchUrl': task.appLaunchUrl,
       'workflowType': task.workflowType,
       'mealWorkflowConfig': task.mealWorkflowConfig?.toJson(),
+      'overbookPolicy': task.overbookPolicy?.toJson(),
+      'timeFlexibility': task.timeFlexibility?.toJson(),
     };
     return _pushEntityToRemote<TaskSchedule>(
       id: task.id,
@@ -934,6 +936,9 @@ class TaskSyncService {
       'lastModifiedByUserId': inst.lastModifiedByUserId,
       'lastModifiedByAppVersion': inst.lastModifiedByAppVersion,
       'lastModifiedByPlatform': inst.lastModifiedByPlatform,
+      'originalScheduledDate': inst.originalScheduledDate?.toJson(),
+      'plannedStartMinute': inst.plannedStartMinute,
+      'plannedEndMinute': inst.plannedEndMinute,
       if (inst.integrationBinding != null)
         'integrationBinding': inst.integrationBinding,
     };

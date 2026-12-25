@@ -9,6 +9,7 @@ import 'package:rxdart/rxdart.dart';
 
 import 'app_clock.dart';
 import 'civil_day.dart';
+import 'day_plan_solver.dart';
 import 'task_schedule.dart';
 import 'task_instance.dart';
 import 'notification_service.dart';
@@ -231,8 +232,10 @@ final plannedMinutesPerDayProvider = Provider<Map<CivilDay, double>>((ref) {
       continue;
     }
 
-    final durationMins = durationMap[inst.scheduleId];
-    if (durationMins == null || durationMins <= 0) continue;
+    final rawDuration = durationMap[inst.scheduleId];
+    final durationMins = (rawDuration != null && rawDuration > 0)
+        ? rawDuration
+        : DayPlanSolver.defaultUnestimatedDurationMinutes;
 
     final addedMinutes =
         TaskAttributionCalculator.calculateUserPendingPlannedMinutes(

@@ -8,12 +8,18 @@ import '../logic/app_clock.dart';
 import '../logic/calendar_day_task.dart';
 import '../logic/calendar_timeline_layout_engine.dart';
 import '../logic/civil_day.dart';
+import '../logic/day_plan_provider.dart';
+import '../logic/day_plan_solver.dart';
 import '../logic/l10n_extension.dart';
 import '../logic/task_instance.dart';
 import '../logic/task_schedule.dart';
 import '../logic/timeline_placement_calculator.dart';
+import '../logic/user_settings.dart';
+import '../logic/user_settings_repository.dart';
 import '../screens/create_task_screen.dart';
 import 'calendar_day_details_sheet.dart';
+import 'day_plan_banner.dart';
+import 'time_blocks_editor_sheet.dart';
 import 'timeline_task_card.dart';
 
 export '../logic/calendar_timeline_layout_engine.dart'
@@ -30,6 +36,7 @@ class CalendarDayTimelineView extends ConsumerStatefulWidget {
   final List<TaskSchedule> schedules;
   final String? currentUserId;
   final CivilDay today;
+  final UserSettings? userSettings;
   final bool embedded;
   final ValueChanged<CivilDay>? onDayChanged;
 
@@ -41,6 +48,7 @@ class CalendarDayTimelineView extends ConsumerStatefulWidget {
     required this.schedules,
     this.currentUserId,
     required this.today,
+    this.userSettings,
     this.monthTaskCache,
     this.embedded = false,
     this.onDayChanged,
@@ -302,6 +310,12 @@ class CalendarDayTimelineViewState
     _goToDayIndex(_currentPageIndex + step);
   }
 
+  // Precomputed once per build to avoid rescanning all instances per visible day column (N3)
+  UserSettings? _cachedEffectiveSettings;
+  Map<String, TaskSchedule> _cachedScheduleMap = const {};
+  List<TaskInstance> _cachedAttributableInstances = const [];
+  Map<String, DateTime> _cachedLastCompletionByScheduleId = const {};
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -310,6 +324,39 @@ class CalendarDayTimelineViewState
     final monthYearTitle = DateFormat.yMMMM(
       locale,
     ).format(currentDay.toDateTime());
+
+    _cachedEffectiveSettings =
+        widget.userSettings ?? ref.watch(userSettingsProvider).value;
+    final hasAnyBlocks =
+        _cachedEffectiveSettings != null &&
+        (_cachedEffectiveSettings!.hasConfiguredTimeBlocks ||
+            (_cachedEffectiveSettings!.dailyBlockOverrides?.isNotEmpty ==
+                true));
+    if (hasAnyBlocks) {
+      _cachedScheduleMap = <String, TaskSchedule>{
+        for (final s in widget.schedules) s.id: s,
+      };
+      final attributable = <TaskInstance>[];
+      final lastCompletion = <String, DateTime>{};
+      for (final inst in widget.instances) {
+        if (inst.status == TaskStatus.completed) {
+          final completedAt = inst.completedAt ?? inst.updatedAt;
+          final existing = lastCompletion[inst.scheduleId];
+          if (existing == null || completedAt.isAfter(existing)) {
+            lastCompletion[inst.scheduleId] = completedAt;
+          }
+        }
+        if (isInstanceAttributableToUserForPlan(inst, widget.currentUserId)) {
+          attributable.add(inst);
+        }
+      }
+      _cachedAttributableInstances = attributable;
+      _cachedLastCompletionByScheduleId = lastCompletion;
+    } else {
+      _cachedScheduleMap = const {};
+      _cachedAttributableInstances = const [];
+      _cachedLastCompletionByScheduleId = const {};
+    }
 
     if (!_hasScrolledInitially) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -330,6 +377,12 @@ class CalendarDayTimelineViewState
           // Pinned Day Headers Row
           _buildPinnedDayHeaders(theme, locale),
           const Divider(height: 1, thickness: 0.5),
+
+          if (!widget.embedded && !currentDay.isBefore(widget.today))
+            DayPlanBanner(
+              day: currentDay,
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            ),
 
           // Vertical Scrollable 24-Hour Timeline (1h == 60px fixed slot scale)
           Expanded(
@@ -612,6 +665,132 @@ class CalendarDayTimelineViewState
     return DateFormat.j(locale).format(dt);
   }
 
+  DayPlanResult? _computeDayPlanForTimeline(CivilDay day) {
+    final settings = _cachedEffectiveSettings;
+    if (settings == null) return null;
+    final hasDateOverride =
+        settings.dailyBlockOverrides?.containsKey(day.toIso8601String()) ==
+        true;
+    if (!settings.hasConfiguredTimeBlocks && !hasDateOverride) {
+      return null;
+    }
+
+    return const DayPlanSolver().planDay(
+      day: day,
+      instances: _cachedAttributableInstances,
+      schedulesById: _cachedScheduleMap,
+      settings: settings,
+      lastCompletionByScheduleId: _cachedLastCompletionByScheduleId,
+    );
+  }
+
+  List<Widget> _buildProtectedBlockBands(
+    ThemeData theme,
+    CivilDay day,
+    List<DayPlanBlockSpan> blockSpans,
+  ) {
+    if (blockSpans.isEmpty) return const [];
+    final l10n = context.l10n;
+    final dayKey = day.toIso8601String();
+    return [
+      for (final span in blockSpans)
+        Positioned(
+          top: span.startMinute * 1.0,
+          height: max(12.0, span.durationMinutes * 1.0),
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Builder(
+              builder: (context) {
+                final block = span.block;
+                final isSoft = block.protection == TimeBlockProtection.soft;
+                final accent = TimeBlockVisuals.accentColorFor(
+                  block.category,
+                  theme.colorScheme,
+                );
+                final showLabel = span.durationMinutes >= 28;
+                return Container(
+                  key: Key(
+                    'timeline_block_${dayKey}_${block.id}_${span.startMinute}_${span.endMinute}',
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: isSoft ? 0.10 : 0.08),
+                    border: Border(
+                      left: BorderSide(
+                        color: accent.withValues(alpha: isSoft ? 0.75 : 0.5),
+                        width: isSoft ? 3.0 : 2.5,
+                      ),
+                      top: BorderSide(
+                        color: accent.withValues(alpha: 0.25),
+                        width: 0.5,
+                      ),
+                      bottom: BorderSide(
+                        color: accent.withValues(alpha: 0.25),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: showLabel
+                      ? Align(
+                          alignment: Alignment.topLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                TimeBlockVisuals.iconFor(block.category),
+                                size: 13,
+                                color: accent.withValues(alpha: 0.85),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  block.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: accent.withValues(alpha: 0.9),
+                                  ),
+                                ),
+                              ),
+                              if (isSoft) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 0.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    l10n.dayPlanSoftBadge,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        )
+                      : null,
+                );
+              },
+            ),
+          ),
+        ),
+    ];
+  }
+
   Widget _buildDayColumn(
     ThemeData theme,
     CivilDay day,
@@ -619,6 +798,12 @@ class CalendarDayTimelineViewState
     List<CalendarDayTask> tasks,
   ) {
     final isMobilePeeking = _visibleDays == 1;
+    final dayPlan = _computeDayPlanForTimeline(day);
+    final plannedSlotsById = dayPlan == null
+        ? null
+        : <String, DayPlanSlot>{
+            for (final slot in dayPlan.slots) slot.instance.id: slot,
+          };
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: isMobilePeeking ? 4.0 : 2.0),
@@ -648,6 +833,10 @@ class CalendarDayTimelineViewState
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
+                // Shaded Protected Time Blocks (Sleep, Work, School, Soft Fun)
+                if (dayPlan != null)
+                  ..._buildProtectedBlockBands(theme, day, dayPlan.blocks),
+
                 // Hour Grid Lines
                 for (int h = 0; h <= 24; h++) ...[
                   Positioned(
@@ -681,7 +870,12 @@ class CalendarDayTimelineViewState
                 if (isToday) _buildCurrentTimeIndicator(theme),
 
                 // Layout Overlapping Tasks
-                ..._layoutTimelineTasks(day, tasks, columnWidth),
+                ..._layoutTimelineTasks(
+                  day,
+                  tasks,
+                  columnWidth,
+                  plannedSlotsByInstanceId: plannedSlotsById,
+                ),
               ],
             );
           },
@@ -737,11 +931,13 @@ class CalendarDayTimelineViewState
   List<Widget> _layoutTimelineTasks(
     CivilDay day,
     List<CalendarDayTask> tasks,
-    double availableWidth,
-  ) {
+    double availableWidth, {
+    Map<String, DayPlanSlot>? plannedSlotsByInstanceId,
+  }) {
     final layoutItems = CalendarTimelineLayoutEngine.layoutTasks(
       tasks,
       availableWidth,
+      plannedSlotsByInstanceId: plannedSlotsByInstanceId,
     );
     return [
       for (final item in layoutItems)
