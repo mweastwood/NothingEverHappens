@@ -66,7 +66,13 @@ android {
         create("release") {
             val storeFileEnv = System.getenv("ANDROID_KEYSTORE_PATH")
             if (storeFileEnv != null) {
-                storeFile = file(storeFileEnv)
+                val rawFile = java.io.File(storeFileEnv)
+                storeFile = when {
+                    rawFile.isAbsolute -> rawFile
+                    file(storeFileEnv).exists() -> file(storeFileEnv)
+                    rootProject.file("app/$storeFileEnv").exists() -> rootProject.file("app/$storeFileEnv")
+                    else -> rootProject.file(storeFileEnv)
+                }
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -76,7 +82,14 @@ android {
                     val properties = Properties().apply {
                         load(keystorePropertiesFile.inputStream())
                     }
-                    storeFile = rootProject.file(properties.getProperty("storeFile"))
+                    val propStore = properties.getProperty("storeFile")
+                    val rawProp = java.io.File(propStore)
+                    storeFile = when {
+                        rawProp.isAbsolute -> rawProp
+                        file(propStore).exists() -> file(propStore)
+                        rootProject.file("app/$propStore").exists() -> rootProject.file("app/$propStore")
+                        else -> rootProject.file(propStore)
+                    }
                     storePassword = properties.getProperty("storePassword")
                     keyAlias = properties.getProperty("keyAlias")
                     keyPassword = properties.getProperty("keyPassword")
@@ -116,6 +129,7 @@ dependencies {
     // Core AndroidX + Coroutines + Guava ListenableFuture for TileService
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
     implementation("com.google.guava:guava:33.3.1-android")

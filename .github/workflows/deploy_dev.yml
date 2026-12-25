@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   deploy_dev_backend:
-    name: Deploy Backend (Firestore Rules, Indexes & Cloud Functions)
+    name: Deploy Backend (Firestore Rules & Indexes)
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
 
@@ -26,10 +26,6 @@ jobs:
             echo "ERROR: FIREBASE_SERVICE_ACCOUNT_NOTHING_EVER_HAPPENS_DEV is empty or not configured in GitHub Secrets!"
             exit 1
           fi
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -44,17 +40,6 @@ jobs:
           echo "$FIREBASE_SERVICE_ACCOUNT_DEV" > service-account.json
           export GOOGLE_APPLICATION_CREDENTIALS=$(pwd)/service-account.json
           npx --yes firebase-tools@15.31.0 deploy --only firestore:rules,firestore:indexes --project nothing-ever-happens-dev
-          rm -f service-account.json
-
-      - name: Deploy Cloud Functions
-        working-directory: ./backend
-        env:
-          FIREBASE_SERVICE_ACCOUNT_DEV: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NOTHING_EVER_HAPPENS_DEV }}
-        run: |
-          npm --prefix functions ci
-          echo "$FIREBASE_SERVICE_ACCOUNT_DEV" > service-account.json
-          export GOOGLE_APPLICATION_CREDENTIALS=$(pwd)/service-account.json
-          npx --yes firebase-tools@15.31.0 deploy --only functions --force --project nothing-ever-happens-dev
           rm -f service-account.json
 
   deploy_dev_firebase_web:
@@ -87,13 +72,22 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Analyze project source
         run: flutter analyze --fatal-infos
 
       - name: Build Web App
         run: flutter build web --release --target lib/main_dev.dart --dart-define=REVENUECAT_API_KEY=${{ secrets.REVENUECAT_TEST_STORE_API_KEY_DEV }} --dart-define=APP_VERSION=v0.0.0-dev --dart-define=GIT_HASH=${{ github.sha }}
+
+      - name: Strip Cloud Functions rewrites for Spark-plan dev Hosting
+        run: |
+          node -e "
+            const fs = require('fs');
+            const cfg = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
+            cfg.hosting.rewrites = (cfg.hosting.rewrites || []).filter((r) => !r.function);
+            fs.writeFileSync('firebase.json', JSON.stringify(cfg, null, 2));
+          "
 
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
@@ -102,7 +96,7 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_NOTHING_EVER_HAPPENS_DEV }}'
           channelId: live
           projectId: nothing-ever-happens-dev
-          firebaseToolsVersion: '15.22.3'
+          firebaseToolsVersion: '15.31.0'
         env:
           FIREBASE_CLI_PREVIEWS: hostingchannels
 
@@ -150,7 +144,7 @@ jobs:
       - name: Build Android APK
         run: flutter build apk --release --flavor dev --target lib/main_dev.dart --dart-define=REVENUECAT_API_KEY=${{ secrets.REVENUECAT_TEST_STORE_API_KEY_DEV }} --dart-define=APP_VERSION=v0.0.0-dev --dart-define=GIT_HASH=${{ github.sha }}
         env:
-          ANDROID_KEYSTORE_PATH: "release.keystore"
+          ANDROID_KEYSTORE_PATH: "${{ github.workspace }}/app/android/app/release.keystore"
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
