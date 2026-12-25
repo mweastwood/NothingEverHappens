@@ -3620,7 +3620,15 @@ void main() {
               .doc(remoteCanonical.id)
               .set(remoteCanonical.toFirestore());
 
-          await pumpEventQueue();
+          await pumpUntil(() async {
+            final current = localDataSource
+                .getInstances()
+                .where((i) => i.scheduleId == 'S-daily-1')
+                .toList();
+            return current.length == 1 &&
+                current.first.id == 'I-remote-canonical' &&
+                !localDataSource.getDirtyTaskIds().contains('I-local-dup');
+          });
 
           // Local Hive should adopt I-remote-canonical and remove I-local-dup
           final localInstances = localDataSource
