@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -66,7 +67,7 @@ android {
         create("release") {
             val storeFileEnv = System.getenv("ANDROID_KEYSTORE_PATH")
             if (storeFileEnv != null) {
-                val rawFile = java.io.File(storeFileEnv)
+                val rawFile = File(storeFileEnv)
                 storeFile = when {
                     rawFile.isAbsolute -> rawFile
                     file(storeFileEnv).exists() -> file(storeFileEnv)
@@ -83,7 +84,7 @@ android {
                         load(keystorePropertiesFile.inputStream())
                     }
                     val propStore = properties.getProperty("storeFile")
-                    val rawProp = java.io.File(propStore)
+                    val rawProp = File(propStore)
                     storeFile = when {
                         rawProp.isAbsolute -> rawProp
                         file(propStore).exists() -> file(propStore)
