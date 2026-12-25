@@ -15,6 +15,7 @@ import 'firebase_options_dev.dart' as dev;
 import 'firebase_options_prod.dart' as prod;
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/oauth_consent_screen.dart';
 import 'logic/app_logger.dart';
 import 'logic/crashlytics_service.dart';
 import 'logic/error_handler.dart';
@@ -309,15 +310,66 @@ class MyApp extends ConsumerWidget {
           );
         }
 
+        final initialRouteUri = Uri.tryParse(
+          PlatformDispatcher.instance.defaultRouteName,
+        );
+        final isInitialOAuthConsent =
+            initialRouteUri?.path == '/oauth/consent' ||
+            (kIsWeb && Uri.base.path == '/oauth/consent');
+
+        Uri resolveConsentUri(String? routeName) {
+          final routeUri = Uri.tryParse(routeName ?? '/');
+          if (routeUri != null &&
+              routeUri.path == '/oauth/consent' &&
+              routeUri.queryParameters.isNotEmpty) {
+            return routeUri;
+          }
+          if (kIsWeb && Uri.base.path == '/oauth/consent') {
+            return Uri.base;
+          }
+          return routeUri ?? Uri.parse('/oauth/consent');
+        }
+
         return MaterialApp(
-          key: ValueKey(user == null),
+          key: ValueKey(isInitialOAuthConsent ? 'oauth_consent' : user == null),
           title: 'Nothing Ever Happens',
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData(colorScheme: lightScheme, useMaterial3: true),
           darkTheme: ThemeData(colorScheme: darkScheme, useMaterial3: true),
           themeMode: ThemeMode.system,
+          onGenerateInitialRoutes: (initialRoute) {
+            final parsed = Uri.tryParse(initialRoute);
+            if (isInitialOAuthConsent || parsed?.path == '/oauth/consent') {
+              final effectiveUri = resolveConsentUri(initialRoute);
+              return [
+                MaterialPageRoute(
+                  settings: RouteSettings(name: effectiveUri.toString()),
+                  builder: (context) =>
+                      OAuthConsentScreen(consentUri: effectiveUri),
+                ),
+              ];
+            }
+            return [
+              MaterialPageRoute(
+                settings: RouteSettings(name: initialRoute),
+                builder: (context) =>
+                    user == null ? const LoginScreen() : const HomeScreen(),
+              ),
+            ];
+          },
           onGenerateRoute: (settings) {
+            final routeUri = Uri.tryParse(settings.name ?? '/');
+            if (routeUri?.path == '/oauth/consent' ||
+                (isInitialOAuthConsent &&
+                    (settings.name == null || settings.name == '/'))) {
+              final effectiveUri = resolveConsentUri(settings.name);
+              return MaterialPageRoute(
+                settings: settings,
+                builder: (context) =>
+                    OAuthConsentScreen(consentUri: effectiveUri),
+              );
+            }
             return MaterialPageRoute(
               settings: settings,
               builder: (context) =>

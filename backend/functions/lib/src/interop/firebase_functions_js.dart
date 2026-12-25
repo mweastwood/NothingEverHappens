@@ -10,6 +10,10 @@ class JsHttpRequest implements HttpRequest {
   @override
   final String method;
   @override
+  final String path;
+  @override
+  final String originalUrl;
+  @override
   final Map<String, dynamic> headers;
   @override
   final Map<String, dynamic> query;
@@ -19,6 +23,8 @@ class JsHttpRequest implements HttpRequest {
   JsHttpRequest._(
     this.rawReq,
     this.method,
+    this.path,
+    this.originalUrl,
     this.headers,
     this.query,
     this.body,
@@ -26,6 +32,11 @@ class JsHttpRequest implements HttpRequest {
 
   factory JsHttpRequest(js.JsObject req) {
     final method = (req['method'] as String?) ?? 'GET';
+    final rawPath = (req['path'] as String?) ??
+        (req['url'] as String?)?.split('?').first ??
+        '/';
+    final rawOriginalUrl =
+        (req['originalUrl'] as String?) ?? (req['url'] as String?) ?? rawPath;
 
     Map<String, dynamic> headersMap = {};
     final rawHeaders = req['headers'];
@@ -78,7 +89,15 @@ class JsHttpRequest implements HttpRequest {
       }
     }
 
-    return JsHttpRequest._(req, method, headersMap, queryMap, bodyData);
+    return JsHttpRequest._(
+      req,
+      method,
+      rawPath,
+      rawOriginalUrl,
+      headersMap,
+      queryMap,
+      bodyData,
+    );
   }
 }
 
@@ -94,6 +113,16 @@ class JsHttpResponse implements HttpResponse {
   }
 
   @override
+  HttpResponse setHeader(String name, String value) {
+    if (rawRes.hasProperty('setHeader')) {
+      rawRes.callMethod('setHeader', [name, value]);
+    } else if (rawRes.hasProperty('set')) {
+      rawRes.callMethod('set', [name, value]);
+    }
+    return this;
+  }
+
+  @override
   void json(dynamic data) {
     final jsonStr = jsonEncode(data);
     final jsObj = js.context['JSON'].callMethod('parse', [jsonStr]);
@@ -103,6 +132,16 @@ class JsHttpResponse implements HttpResponse {
   @override
   void send(String data) {
     rawRes.callMethod('send', [data]);
+  }
+
+  @override
+  void redirect(int statusCode, String url) {
+    if (rawRes.hasProperty('redirect')) {
+      rawRes.callMethod('redirect', [statusCode, url]);
+    } else {
+      setHeader('Location', url);
+      status(statusCode).send('');
+    }
   }
 }
 

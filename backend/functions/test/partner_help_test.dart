@@ -11,6 +11,10 @@ class _TestHttpRequest implements HttpRequest {
   @override
   final String method;
   @override
+  String get path => '/';
+  @override
+  String get originalUrl => '/';
+  @override
   final Map<String, dynamic> headers;
   @override
   Map<String, dynamic> get query => const {};
@@ -35,6 +39,9 @@ class _TestHttpResponse implements HttpResponse {
   }
 
   @override
+  HttpResponse setHeader(String name, String value) => this;
+
+  @override
   void json(dynamic data) {
     jsonBody = data;
   }
@@ -42,6 +49,12 @@ class _TestHttpResponse implements HttpResponse {
   @override
   void send(dynamic data) {
     jsonBody = data;
+  }
+
+  @override
+  void redirect(int code, String url) {
+    statusCode = code;
+    jsonBody = url;
   }
 }
 

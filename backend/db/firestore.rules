@@ -79,6 +79,13 @@ service cloud.firestore {
       match /devices/{deviceId} {
         allow read, write: if isUser(userId);
       }
+
+      // OAuth 2.1 / MCP linked sessions & PATs: user may inspect and revoke (delete)
+      // their own sessions; creation/updates are performed exclusively by Cloud Functions.
+      match /oauthTokens/{tokenId} {
+        allow read, delete: if isUser(userId);
+        allow create, update: if false;
+      }
     }
 
     // Families: Users can read if they are members. Any authenticated user can create.
@@ -227,6 +234,26 @@ service cloud.firestore {
         // Any parent in the family can revoke
         isParentOfFamily(resource.data.familyId)
       );
+    }
+
+    // Backend-only OAuth 2.1 & MCP server state (Cloud Functions Admin SDK only)
+    match /oauthClients/{clientId} {
+      allow read, write: if false;
+    }
+    match /oauthAuthRequests/{requestId} {
+      allow read, write: if false;
+    }
+    match /oauthCodes/{codeHash} {
+      allow read, write: if false;
+    }
+    match /oauthTokenLookup/{tokenHash} {
+      allow read, write: if false;
+    }
+    match /oauthRefreshLookup/{refreshHash} {
+      allow read, write: if false;
+    }
+    match /mcpProposals/{proposalHash} {
+      allow read, write: if false;
     }
   }
 }

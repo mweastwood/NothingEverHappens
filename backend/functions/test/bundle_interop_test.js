@@ -29,6 +29,8 @@ async function runTests() {
     'dayPlan',
     'completeTask',
     'replanDay',
+    'oauthServer',
+    'mcpServer',
     'processHistoryCleanup',
     'processFamilyScheduleDirect',
     'processExternalTaskEventDirect',
@@ -902,6 +904,248 @@ async function runTests() {
   assert.strictEqual(completeRes.capture.statusCode, 200);
   assert.strictEqual(completeRes.capture.body.status, 'completed');
   console.log('✔ dayPlan (with req.query), replanDay (apply=true JSON-safe previousSnapshots), and completeTask verified in compiled JS bundle');
+
+  // 17. Verify full OAuth 2.1 PKCE + persistent refresh + Streamable HTTP MCP round-trip in compiled JS bundle
+  const crypto = require('crypto');
+  const oauthOrigin = 'https://nothing-ever-happens-prod.web.app';
+  const geminiRedirect = 'https://oauth-redirect.googleusercontent.com/r/neh-interop';
+  const verifier = 'interop_pkce_verifier_string_that_exceeds_forty_three_chars_001';
+  const challenge = crypto
+    .createHash('sha256')
+    .update(verifier)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+
+  const makeOAuthRes = () => {
+    const capture = { statusCode: 200, headers: {}, body: null, redirectUrl: null };
+    const res = {
+      status: (code) => { capture.statusCode = code; return res; },
+      setHeader: (k, v) => { capture.headers[k.toLowerCase()] = v; return res; },
+      json: (data) => { capture.body = data; },
+      send: (data) => { capture.body = data; },
+      redirect: (code, url) => { capture.statusCode = code; capture.redirectUrl = url; },
+    };
+    return { capture, res };
+  };
+
+  // Enhance mockMemDb with delete + update support for OAuth token rotation & revocation
+  const makeFullCollection = (prefix) => {
+    const queryObj = (filters = []) => ({
+      doc: (id) => {
+        const path = `${prefix}/${id}`;
+        return {
+          id,
+          _path: path,
+          collection: (sub) => makeFullCollection(`${path}/${sub}`),
+          get: async () => ({
+            id,
+            exists: Object.prototype.hasOwnProperty.call(memDocs, path),
+            data: () => memDocs[path] ? { ...memDocs[path] } : null,
+            ref: { id, _path: path },
+          }),
+          set: async (data) => { memDocs[path] = { ...data }; },
+          update: async (data) => { memDocs[path] = { ...(memDocs[path] || {}), ...data }; },
+          delete: async () => { delete memDocs[path]; },
+        };
+      },
+      where: (field, op, value) => queryObj([...filters, { field, op, value }]),
+      limit: () => queryObj(filters),
+      get: async () => {
+        const docs = [];
+        for (const [k, v] of Object.entries(memDocs)) {
+          if (!k.startsWith(`${prefix}/`)) continue;
+          const rest = k.slice(prefix.length + 1);
+          if (rest.includes('/')) continue;
+          const matches = filters.every((f) => f.op === '==' ? v[f.field] === f.value : true);
+          if (!matches) continue;
+          docs.push({
+            id: rest,
+            exists: true,
+            data: () => ({ ...v }),
+            ref: { id: rest, _path: k },
+          });
+        }
+        return { empty: docs.length === 0, size: docs.length, docs };
+      },
+    });
+    return queryObj();
+  };
+  const oauthMemDb = {
+    collection: (name) => makeFullCollection(name),
+    runTransaction: async (fn) => {
+      const writes = [];
+      const tx = {
+        get: async (ref) => ({
+          id: ref.id,
+          exists: Object.prototype.hasOwnProperty.call(memDocs, ref._path),
+          data: () => memDocs[ref._path] ? { ...memDocs[ref._path] } : null,
+          ref,
+        }),
+        set: (ref, data) => { writes.push(() => { memDocs[ref._path] = { ...data }; }); },
+        update: (ref, data) => { writes.push(() => { memDocs[ref._path] = { ...(memDocs[ref._path] || {}), ...data }; }); },
+        delete: (ref) => { writes.push(() => { delete memDocs[ref._path]; }); },
+      };
+      const out = await fn(tx);
+      writes.forEach((w) => w());
+      return out;
+    },
+  };
+
+  // 17a. Dynamic Client Registration
+  const dcrRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      path: '/oauth/register',
+      headers: {},
+      query: {},
+      body: { client_name: 'Gemini Interop', redirect_uris: [geminiRedirect] },
+    },
+    dcrRes.res,
+    oauthOrigin,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(dcrRes.capture.statusCode, 201);
+  const regClientId = dcrRes.capture.body.client_id;
+
+  // 17b-1. GET /oauth/authorize -> 302 /oauth/consent?request_id=...
+  const authzRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'GET',
+      path: '/oauth/authorize',
+      headers: {},
+      query: {
+        response_type: 'code',
+        client_id: regClientId,
+        redirect_uri: geminiRedirect,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'mcp:read mcp:write',
+        state: 's1',
+      },
+      body: null,
+    },
+    authzRes.res,
+    oauthOrigin,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(authzRes.capture.statusCode, 302);
+  const consentUrl = new URL(authzRes.capture.redirectUrl);
+  assert.strictEqual(consentUrl.pathname, '/oauth/consent');
+  const requestId = consentUrl.searchParams.get('request_id');
+  assert(requestId && requestId.startsWith('neh_req_'), 'Expected server-issued request_id');
+  assert.strictEqual(consentUrl.searchParams.get('client_name'), null, 'Must not leak spoofable client_name in consent URL');
+
+  // 17b-2. GET /oauth/authorize/request?request_id=... returns authoritative metadata
+  const lookupRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'GET',
+      path: '/oauth/authorize/request',
+      headers: {},
+      query: { request_id: requestId },
+      body: null,
+    },
+    lookupRes.res,
+    oauthOrigin,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(lookupRes.capture.statusCode, 200);
+  assert.strictEqual(lookupRes.capture.body.client_name, 'Gemini Interop');
+
+  // 17b-3. Approve consent using request_id -> mint auth code
+  const approveRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      path: '/oauth/approve',
+      headers: { authorization: 'Bearer u-alice' },
+      query: {},
+      body: {
+        request_id: requestId,
+        approved: true,
+      },
+    },
+    approveRes.res,
+    oauthOrigin,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(approveRes.capture.statusCode, 200);
+  const authCode = new URL(approveRes.capture.body.redirectUrl).searchParams.get('code');
+  assert(authCode && authCode.startsWith('neh_code_'), 'Expected minted auth code');
+
+  // 17c. Exchange code with PKCE verifier
+  const tokRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      path: '/oauth/token',
+      headers: {},
+      query: {},
+      body: `grant_type=authorization_code&code=${authCode}&redirect_uri=${encodeURIComponent(geminiRedirect)}&client_id=${regClientId}&code_verifier=${verifier}`,
+    },
+    tokRes.res,
+    oauthOrigin,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(tokRes.capture.statusCode, 200);
+  const accessTok = tokRes.capture.body.access_token;
+  const refreshTok = tokRes.capture.body.refresh_token;
+  assert(accessTok.startsWith('neh_at_'));
+  assert(refreshTok.startsWith('neh_rt_'));
+
+  // 17d. Call MCP initialize + get_day_plan using OAuth 2.1 access token
+  const mcpInit = makeOAuthRes();
+  await funcs.invokeMcpHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    null,
+    {
+      method: 'POST',
+      path: '/mcp',
+      headers: { authorization: `Bearer ${accessTok}` },
+      query: {},
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+    },
+    mcpInit.res,
+    oauthOrigin,
+    '2026-12-28T19:31:00.000Z'
+  );
+  assert.strictEqual(mcpInit.capture.statusCode, 200);
+  assert.strictEqual(mcpInit.capture.body.result.serverInfo.name, 'nothing-ever-happens');
+
+  // 17e. Persistent refresh token stays identical across refresh
+  const refRes = makeOAuthRes();
+  await funcs.invokeOAuthHttpDirect(
+    oauthMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      path: '/oauth/token',
+      headers: {},
+      query: {},
+      body: { grant_type: 'refresh_token', refresh_token: refreshTok, client_id: regClientId },
+    },
+    refRes.res,
+    oauthOrigin,
+    '2026-12-28T20:15:00.000Z'
+  );
+  assert.strictEqual(refRes.capture.statusCode, 200);
+  assert.strictEqual(refRes.capture.body.refresh_token, refreshTok);
+  console.log('✔ OAuth 2.1 PKCE + DCR + persistent refresh + Streamable HTTP MCP verified in compiled JS bundle');
 
   console.log('\nAll Node.js Bundle Interop Integration Tests passed successfully!');
 }
