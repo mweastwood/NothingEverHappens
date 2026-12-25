@@ -6,6 +6,7 @@ import 'app_clock.dart';
 import 'auth_repository.dart';
 import 'civil_day.dart';
 import 'day_plan_solver.dart';
+import 'notification_service.dart';
 import 'task_instance.dart';
 import 'task_repository.dart';
 import 'task_schedule.dart';
@@ -85,23 +86,11 @@ bool isInstanceAttributableToUserForPlan(
   return true;
 }
 
-/// Computes a deterministic [DayPlanResult] for [day] using pure-Dart
-/// [DayPlanSolver] from live user settings, task schedules, and instances.
-final dayPlanForDateProvider = Provider.family<DayPlanResult, CivilDay>((
-  ref,
-  day,
-) {
-  final settings =
-      ref.watch(userSettingsProvider).value ??
-      const UserSettings(hoursAvailable: 8.0);
-  final instances = ref.watch(taskInstancesProvider).value ?? const [];
-  final schedules = ref.watch(taskSchedulesProvider).value ?? const [];
-  final currentUserId = ref.watch(authStateProvider).value?.uid;
-
-  final scheduleMap = <String, TaskSchedule>{
-    for (final s in schedules) s.id: s,
-  };
-
+({
+  List<TaskInstance> attributable,
+  Map<String, DateTime> lastCompletionByScheduleId,
+})
+_prepareInstancesForPlan(List<TaskInstance> instances, String? currentUserId) {
   final attributable = <TaskInstance>[];
   final lastCompletionByScheduleId = <String, DateTime>{};
 
@@ -118,12 +107,36 @@ final dayPlanForDateProvider = Provider.family<DayPlanResult, CivilDay>((
     }
   }
 
+  return (
+    attributable: attributable,
+    lastCompletionByScheduleId: lastCompletionByScheduleId,
+  );
+}
+
+/// Computes a deterministic [DayPlanResult] for [day] using pure-Dart
+/// [DayPlanSolver] from live user settings, task schedules, and instances.
+final dayPlanForDateProvider = Provider.family<DayPlanResult, CivilDay>((
+  ref,
+  day,
+) {
+  final settings =
+      ref.watch(userSettingsProvider).value ??
+      const UserSettings(hoursAvailable: 8.0);
+  final instances = ref.watch(taskInstancesProvider).value ?? const [];
+  final schedules = ref.watch(taskSchedulesProvider).value ?? const [];
+  final currentUserId = ref.watch(authStateProvider).value?.uid;
+
+  final scheduleMap = <String, TaskSchedule>{
+    for (final s in schedules) s.id: s,
+  };
+  final prepared = _prepareInstancesForPlan(instances, currentUserId);
+
   return const DayPlanSolver().planDay(
     day: day,
-    instances: attributable,
+    instances: prepared.attributable,
     schedulesById: scheduleMap,
     settings: settings,
-    lastCompletionByScheduleId: lastCompletionByScheduleId,
+    lastCompletionByScheduleId: prepared.lastCompletionByScheduleId,
   );
 });
 
@@ -134,23 +147,80 @@ final todayDayPlanProvider = Provider<DayPlanResult>((ref) {
   return ref.watch(dayPlanForDateProvider(today));
 });
 
+/// Computes a confirm-first live replan ("I'm Running Behind") for [day],
+/// comparing against the full-day baseline slots so pushed flexible tasks
+/// surface explicit [DayPlanChangeType.shift] previews alongside any punts,
+/// skips, soft-Fun borrows, or conflicts.
+DayPlanResult computeRunningBehindPlan({
+  required CivilDay day,
+  required int nowMinuteOfDay,
+  int delayMinutes = 0,
+  int? busyUntilMinute,
+  bool clearNonEssentials = false,
+  required List<TaskInstance> instances,
+  required Map<String, TaskSchedule> schedulesById,
+  required UserSettings settings,
+  String? currentUserId,
+}) {
+  final prepared = _prepareInstancesForPlan(instances, currentUserId);
+  const solver = DayPlanSolver();
+
+  final baseline = solver.planDay(
+    day: day,
+    instances: prepared.attributable,
+    schedulesById: schedulesById,
+    settings: settings,
+    lastCompletionByScheduleId: prepared.lastCompletionByScheduleId,
+  );
+
+  final baselineStarts = <String, int>{
+    for (final slot in baseline.slots)
+      if (!slot.isPinned) slot.instance.id: slot.startMinute,
+  };
+
+  final effectiveNow = nowMinuteOfDay.clamp(0, 1440);
+  final int effectiveStart;
+  if (busyUntilMinute != null) {
+    effectiveStart = busyUntilMinute.clamp(effectiveNow, 1440);
+  } else {
+    effectiveStart = (effectiveNow + delayMinutes).clamp(0, 1440);
+  }
+
+  return solver.replanFromNow(
+    day: day,
+    nowMinuteOfDay: effectiveStart,
+    delayMinutes: 0,
+    instances: prepared.attributable,
+    schedulesById: schedulesById,
+    settings: settings,
+    lastCompletionByScheduleId: prepared.lastCompletionByScheduleId,
+    clearNonEssentials: clearNonEssentials,
+    baselineStartMinuteByInstanceId: baselineStarts,
+  );
+}
+
 /// Applies confirmed [DayPlanChange] items from a [DayPlanProposal] to
 /// [TaskRepository] and returns pre-mutation snapshots so the user can Undo.
 abstract final class DayPlanApplier {
   /// Applies each actionable change in [changes] (ignoring read-only
-  /// [DayPlanChangeType.overbookedConflict] items).
+  /// [DayPlanChangeType.overbookedConflict] items) and reschedules local
+  /// notifications for every touched schedule when [notificationService] and
+  /// [schedulesById] are provided.
   ///
   /// Returns the list of original [TaskInstance] snapshots prior to mutation so
   /// callers can cleanly offer a 1-tap Undo action.
   static Future<List<TaskInstance>> applyChanges({
     required TaskRepository repository,
     required List<DayPlanChange> changes,
+    NotificationService? notificationService,
+    Map<String, TaskSchedule>? schedulesById,
     String? userId,
     DateTime? now,
   }) async {
     final effectiveNow = (now ?? AppClock.now).toUtc();
     final previousSnapshots = <TaskInstance>[];
     final seenIds = <String>{};
+    final touchedScheduleIds = <String>{};
 
     for (final change in changes) {
       final inst = change.instance;
@@ -203,24 +273,61 @@ abstract final class DayPlanApplier {
       }
 
       previousSnapshots.add(inst);
+      touchedScheduleIds.add(inst.scheduleId);
       await repository.saveTaskInstance(updated);
     }
+
+    await _resyncNotifications(
+      notificationService: notificationService,
+      schedulesById: schedulesById,
+      scheduleIds: touchedScheduleIds,
+    );
 
     return previousSnapshots;
   }
 
-  /// Restores [previousSnapshots] returned by [applyChanges].
+  /// Restores [previousSnapshots] returned by [applyChanges] and resyncs
+  /// affected reminders when [notificationService] and [schedulesById] are
+  /// provided.
   static Future<void> undoChanges({
     required TaskRepository repository,
     required List<TaskInstance> previousSnapshots,
+    NotificationService? notificationService,
+    Map<String, TaskSchedule>? schedulesById,
     String? userId,
     DateTime? now,
   }) async {
     final effectiveNow = (now ?? AppClock.now).toUtc();
+    final touchedScheduleIds = <String>{};
     for (final prev in previousSnapshots) {
+      touchedScheduleIds.add(prev.scheduleId);
       await repository.saveTaskInstance(
         prev.copyWith(lastModifiedByUserId: userId, updatedAt: effectiveNow),
       );
+    }
+
+    await _resyncNotifications(
+      notificationService: notificationService,
+      schedulesById: schedulesById,
+      scheduleIds: touchedScheduleIds,
+    );
+  }
+
+  static Future<void> _resyncNotifications({
+    required NotificationService? notificationService,
+    required Map<String, TaskSchedule>? schedulesById,
+    required Set<String> scheduleIds,
+  }) async {
+    if (notificationService == null ||
+        schedulesById == null ||
+        scheduleIds.isEmpty) {
+      return;
+    }
+    for (final scheduleId in scheduleIds) {
+      final schedule = schedulesById[scheduleId];
+      if (schedule != null) {
+        await notificationService.scheduleNotifications(schedule);
+      }
     }
   }
 }

@@ -9,35 +9,72 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:hive/hive.dart';
 
+import '../l10n/app_localizations.dart';
+import '../l10n/app_localizations_en.dart';
 import 'task_schedule.dart';
 import 'task_instance.dart';
 import 'civil_day.dart';
 import 'relative_time.dart';
 import 'app_clock.dart';
+import 'auth_repository.dart';
 import 'scheduler_engine.dart';
 import 'hive_local_data_source.dart';
+import 'notification_action_bridge.dart';
+import 'notification_action_handler.dart';
 import 'notification_helper.dart';
+import 'task_repository.dart';
 
-final notificationServiceProvider = Provider<NotificationService>((ref) {
+final Provider<NotificationService>
+notificationServiceProvider = Provider<NotificationService>((ref) {
   Box<dynamic>? box;
   try {
     if (Hive.isBoxOpen(PlatformNotificationService.notificationIdsBoxName)) {
       box = Hive.box(PlatformNotificationService.notificationIdsBoxName);
     }
   } catch (_) {}
-  final service = PlatformNotificationService(
+
+  late final PlatformNotificationService service;
+
+  TaskSchedule? lookupSchedule(String taskId) {
+    try {
+      return ref
+          .read(hiveLocalDataSourceProvider)
+          .getTasks()
+          .where((t) => t.id == taskId)
+          .firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> handleAction(
+    String? actionId,
+    String? payload,
+    String? input,
+  ) async {
+    TaskRepository? repo;
+    String? userId;
+    try {
+      repo = ref.read(taskRepositoryProvider);
+      userId = ref.read(authStateProvider).value?.uid;
+    } catch (_) {}
+
+    return NotificationActionProcessor.handleAction(
+      actionId: actionId,
+      payloadJson: payload,
+      repository: repo,
+      notificationService: service,
+      scheduleLookup: lookupSchedule,
+      userId: userId,
+      onOpenRunningBehind: (trigger) {
+        ref.read(pendingRunningBehindPromptProvider.notifier).trigger(trigger);
+      },
+    );
+  }
+
+  service = PlatformNotificationService(
     notificationIdsBox: box,
-    taskLookup: (taskId) {
-      try {
-        return ref
-            .read(hiveLocalDataSourceProvider)
-            .getTasks()
-            .where((t) => t.id == taskId)
-            .firstOrNull;
-      } catch (_) {
-        return null;
-      }
-    },
+    taskLookup: lookupSchedule,
     instancesLookup: (taskId) {
       try {
         return ref
@@ -49,8 +86,23 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
         return const [];
       }
     },
+    onNotificationResponse: (response) {
+      unawaited(
+        handleAction(response.actionId, response.payload, response.input),
+      );
+    },
   );
-  ref.onDispose(() => service.dispose());
+
+  if (!kIsWeb) {
+    NotificationActionBridge.registerForegroundHandler(handleAction);
+  }
+
+  ref.onDispose(() {
+    if (!kIsWeb) {
+      NotificationActionBridge.unregisterForegroundHandler();
+    }
+    service.dispose();
+  });
   return service;
 });
 
@@ -59,6 +111,15 @@ abstract class NotificationService {
   Future<void> scheduleNotifications(TaskSchedule task);
   Future<void> cancelNotifications(String taskId);
   Future<void> cancelAllNotifications();
+  Future<void> snoozeTaskNotification({
+    required String scheduleId,
+    String? instanceId,
+    required String title,
+    String? body,
+    CivilDay? scheduledDate,
+    Duration delay = const Duration(minutes: 15),
+  });
+  Future<NotificationResponse?> getLaunchNotificationResponse();
   Future<void> dispose();
 }
 
@@ -66,10 +127,12 @@ abstract class NotificationService {
 /// to schedule exact zoned alarms on Android and local notifications on iOS.
 class PlatformNotificationService implements NotificationService {
   static const String notificationIdsBoxName = 'notificationIdsBox';
+  static const String taskReminderCategoryId = 'task_reminders_category';
   static final int _currentRunId = DateTime.now().millisecondsSinceEpoch;
   final int _runId = _currentRunId;
   bool _isDisposed = false;
   bool _isInitialized = false;
+  bool _launchResponseConsumed = false;
   Future<void>? _initFuture;
 
   final FlutterLocalNotificationsPlugin _plugin;
@@ -80,6 +143,11 @@ class PlatformNotificationService implements NotificationService {
   final List<TaskInstance> Function(String taskId)? _instancesLookup;
   final bool _isWeb;
   final void Function(String title, String body)? _onWebNotification;
+  final void Function(NotificationResponse response)? _onNotificationResponse;
+  final bool _registerBackgroundCallback;
+  final bool _requestPermissions;
+  final DidReceiveBackgroundNotificationResponseCallback?
+  _backgroundNotificationCallback;
   final Map<String, List<int>> _scheduledNotificationIds = {};
 
   PlatformNotificationService({
@@ -89,12 +157,21 @@ class PlatformNotificationService implements NotificationService {
     List<TaskInstance> Function(String taskId)? instancesLookup,
     bool isWeb = kIsWeb,
     void Function(String title, String body)? onWebNotification,
+    void Function(NotificationResponse response)? onNotificationResponse,
+    bool registerBackgroundCallback = true,
+    bool? requestPermissions,
+    DidReceiveBackgroundNotificationResponseCallback?
+    backgroundNotificationCallback,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
        _notificationIdsBox = notificationIdsBox,
        _taskLookup = taskLookup,
        _instancesLookup = instancesLookup,
        _isWeb = isWeb,
-       _onWebNotification = onWebNotification {
+       _onWebNotification = onWebNotification,
+       _onNotificationResponse = onNotificationResponse,
+       _registerBackgroundCallback = registerBackgroundCallback,
+       _requestPermissions = requestPermissions ?? registerBackgroundCallback,
+       _backgroundNotificationCallback = backgroundNotificationCallback {
     _loadTrackedNotificationIds();
     _initFuture = _initialize();
   }
@@ -209,16 +286,41 @@ class PlatformNotificationService implements NotificationService {
 
       if (_isDisposed || _runId != _currentRunId) return;
 
+      final l10n = _resolveLocalizations();
+
       const AndroidInitializationSettings initializationSettingsAndroid =
           AndroidInitializationSettings('@mipmap/ic_launcher');
 
-      const DarwinInitializationSettings initializationSettingsDarwin =
-          DarwinInitializationSettings();
+      final DarwinInitializationSettings initializationSettingsDarwin =
+          DarwinInitializationSettings(
+            notificationCategories: [
+              DarwinNotificationCategory(
+                taskReminderCategoryId,
+                actions: <DarwinNotificationAction>[
+                  DarwinNotificationAction.plain(
+                    NotificationActionIds.done,
+                    l10n.notificationActionDone,
+                  ),
+                  DarwinNotificationAction.plain(
+                    NotificationActionIds.snooze15m,
+                    l10n.notificationActionSnooze15m,
+                  ),
+                  DarwinNotificationAction.plain(
+                    NotificationActionIds.runningBehind,
+                    l10n.notificationActionRunningBehind,
+                    options: <DarwinNotificationActionOption>{
+                      DarwinNotificationActionOption.foreground,
+                    },
+                  ),
+                ],
+              ),
+            ],
+          );
 
       const LinuxInitializationSettings initializationSettingsLinux =
           LinuxInitializationSettings(defaultActionName: 'Open notification');
 
-      const InitializationSettings initializationSettings =
+      final InitializationSettings initializationSettings =
           InitializationSettings(
             android: initializationSettingsAndroid,
             iOS: initializationSettingsDarwin,
@@ -226,13 +328,20 @@ class PlatformNotificationService implements NotificationService {
             linux: initializationSettingsLinux,
           );
 
+      final bgCallback = _registerBackgroundCallback
+          ? (_backgroundNotificationCallback ??
+                onDidReceiveBackgroundNotificationResponse)
+          : null;
+
       final initialized = await _plugin.initialize(
         settings: initializationSettings,
+        onDidReceiveNotificationResponse: _onNotificationResponse,
+        onDidReceiveBackgroundNotificationResponse: bgCallback,
       );
       if (_isDisposed || _runId != _currentRunId) return;
       _isInitialized = initialized ?? true;
 
-      if (Platform.isAndroid) {
+      if (Platform.isAndroid && _requestPermissions) {
         final androidPlugin = _plugin
             .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin
@@ -243,6 +352,53 @@ class PlatformNotificationService implements NotificationService {
     } catch (e) {
       debugPrint('Failed to initialize platform notifications: $e');
     }
+  }
+
+  static AppLocalizations _resolveLocalizations() {
+    try {
+      return lookupAppLocalizations(PlatformDispatcher.instance.locale);
+    } catch (_) {
+      return AppLocalizationsEn();
+    }
+  }
+
+  static NotificationDetails _buildTaskNotificationDetails() {
+    final l10n = _resolveLocalizations();
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        'task_reminders_channel',
+        'TaskSchedule Reminders',
+        channelDescription: 'Notifications for task occurrences and schedules',
+        importance: Importance.max,
+        priority: Priority.high,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            NotificationActionIds.done,
+            l10n.notificationActionDone,
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+          AndroidNotificationAction(
+            NotificationActionIds.snooze15m,
+            l10n.notificationActionSnooze15m,
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+          AndroidNotificationAction(
+            NotificationActionIds.runningBehind,
+            l10n.notificationActionRunningBehind,
+            showsUserInterface: true,
+            cancelNotification: true,
+          ),
+        ],
+      ),
+      iOS: const DarwinNotificationDetails(
+        categoryIdentifier: taskReminderCategoryId,
+      ),
+      macOS: const DarwinNotificationDetails(
+        categoryIdentifier: taskReminderCategoryId,
+      ),
+    );
   }
 
   @override
@@ -263,6 +419,7 @@ class PlatformNotificationService implements NotificationService {
 
     final taskId = task.id;
     final notifIds = <int>[];
+    final notificationDetails = _buildTaskNotificationDetails();
 
     for (var i = 0; i < task.schedules.length; i++) {
       final s = task.schedules[i];
@@ -270,14 +427,16 @@ class PlatformNotificationService implements NotificationService {
 
       for (var j = 0; j < s.notificationRelativeTimes.length; j++) {
         final notifRel = s.notificationRelativeTimes[j];
+        final target = _calculateNextNotificationTargetForNotif(
+          task,
+          s,
+          notifRel,
+          j,
+        );
+        if (target == null) continue;
+        final scheduledDate = target.scheduledDate;
+
         if (_isWeb) {
-          final scheduledDate = _calculateNextNotificationDateTimeForNotif(
-            task,
-            s,
-            notifRel,
-            j,
-          );
-          if (scheduledDate == null) continue;
           final delay = scheduledDate.difference(AppClock.now);
           if (delay.isNegative) continue;
 
@@ -306,28 +465,17 @@ class PlatformNotificationService implements NotificationService {
 
           _webTimers.putIfAbsent(taskId, () => []).add(timer);
         } else {
-          final scheduledDate = _calculateNextNotificationDateTimeForNotif(
-            task,
-            s,
-            notifRel,
-            j,
-          );
-          if (scheduledDate == null) continue;
           final notifId = (task.id.hashCode + i * 100 + j) & 0x7FFFFFFF;
+          final payload = NotificationActionPayload(
+            scheduleId: task.id,
+            instanceId: target.instance?.id,
+            title: task.title,
+            scheduledDate:
+                target.instance?.scheduledDate ??
+                CivilDay.fromDateTime(scheduledDate),
+          ).toJsonString();
           tz.TZDateTime? tzDate;
 
-          const notificationDetails = NotificationDetails(
-            android: AndroidNotificationDetails(
-              'task_reminders_channel',
-              'TaskSchedule Reminders',
-              channelDescription:
-                  'Notifications for task occurrences and schedules',
-              importance: Importance.max,
-              priority: Priority.high,
-            ),
-            iOS: DarwinNotificationDetails(),
-            macOS: DarwinNotificationDetails(),
-          );
           try {
             tzDate = tz.TZDateTime.from(scheduledDate, tz.local);
             debugPrint(
@@ -342,6 +490,7 @@ class PlatformNotificationService implements NotificationService {
               scheduledDate: tzDate,
               notificationDetails: notificationDetails,
               androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+              payload: payload,
             );
             notifIds.add(notifId);
           } catch (e) {
@@ -359,6 +508,7 @@ class PlatformNotificationService implements NotificationService {
                 scheduledDate: tzDate,
                 notificationDetails: notificationDetails,
                 androidScheduleMode: AndroidScheduleMode.inexact,
+                payload: payload,
               );
               notifIds.add(notifId);
             } catch (ex) {
@@ -380,6 +530,117 @@ class PlatformNotificationService implements NotificationService {
         }
       }
     }
+  }
+
+  @override
+  Future<void> snoozeTaskNotification({
+    required String scheduleId,
+    String? instanceId,
+    required String title,
+    String? body,
+    CivilDay? scheduledDate,
+    Duration delay = const Duration(minutes: 15),
+  }) async {
+    await _initFuture;
+    if (_isDisposed || _runId != _currentRunId || !_isInitialized) return;
+
+    final safeDelay = delay.isNegative ? Duration.zero : delay;
+    final fireAt = AppClock.now.add(safeDelay);
+    final effectiveBody = (body != null && body.isNotEmpty)
+        ? body
+        : _resolveLocalizations().notificationSnoozedBody;
+
+    if (_isWeb) {
+      final timer = Timer(safeDelay, () {
+        if (_isDisposed || _runId != _currentRunId) return;
+        showWebNotification(title, effectiveBody);
+        _onWebNotification?.call(title, effectiveBody);
+      });
+      _webTimers.putIfAbsent(scheduleId, () => []).add(timer);
+      return;
+    }
+
+    final snoozeId =
+        ((instanceId ?? scheduleId).hashCode ^ 0x5A5A5A5A) & 0x7FFFFFFF;
+    final payload = NotificationActionPayload(
+      scheduleId: scheduleId,
+      instanceId: instanceId,
+      title: title,
+      scheduledDate: scheduledDate ?? CivilDay.fromDateTime(fireAt),
+    ).toJsonString();
+    final notificationDetails = _buildTaskNotificationDetails();
+
+    tz.TZDateTime? tzDate;
+    bool scheduled = false;
+    try {
+      tzDate = tz.TZDateTime.from(fireAt, tz.local);
+      await _plugin.zonedSchedule(
+        id: snoozeId,
+        title: title,
+        body: effectiveBody,
+        scheduledDate: tzDate,
+        notificationDetails: notificationDetails,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        payload: payload,
+      );
+      scheduled = true;
+    } catch (e) {
+      if (tzDate != null) {
+        try {
+          await _plugin.zonedSchedule(
+            id: snoozeId,
+            title: title,
+            body: effectiveBody,
+            scheduledDate: tzDate,
+            notificationDetails: notificationDetails,
+            androidScheduleMode: AndroidScheduleMode.inexact,
+            payload: payload,
+          );
+          scheduled = true;
+        } catch (ex) {
+          debugPrint('Failed to schedule snoozed notification: $ex');
+        }
+      }
+    }
+
+    if (scheduled) {
+      final tracked = List<int>.from(
+        _scheduledNotificationIds[scheduleId] ?? const [],
+      );
+      if (!tracked.contains(snoozeId)) {
+        tracked.add(snoozeId);
+      }
+      _scheduledNotificationIds[scheduleId] = tracked;
+      final box = _resolveNotificationIdsBox();
+      if (box != null && box.isOpen) {
+        try {
+          await box.put(scheduleId, tracked);
+        } catch (e) {
+          debugPrint('Failed to persist snooze notification ID to Hive: $e');
+        }
+      }
+    }
+  }
+
+  @override
+  Future<NotificationResponse?> getLaunchNotificationResponse() async {
+    await _initFuture;
+    if (_isDisposed ||
+        _runId != _currentRunId ||
+        _isWeb ||
+        _launchResponseConsumed) {
+      return null;
+    }
+    _launchResponseConsumed = true;
+    try {
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      if (details != null && details.didNotificationLaunchApp) {
+        return details.notificationResponse;
+      }
+    } catch (e) {
+      debugPrint('Failed to read notification launch details: $e');
+    }
+    return null;
   }
 
   @override
@@ -482,7 +743,17 @@ class PlatformNotificationService implements NotificationService {
     }
   }
 
-  DateTime? _calculateNextNotificationDateTimeForNotif(
+  /// Resolves the next reminder fire timestamp and associated pending
+  /// [TaskInstance] (if materialized).
+  ///
+  /// When a pending instance has a planner-assigned [TaskInstance.plannedStartMinute]
+  /// and the reminder is configured for the same day (`dayOffset == 0`), any
+  /// lead reminder (`0 <= startRelativeTime - notifRel <= 2h`, at any index) or
+  /// the primary same-day reminder (`notifIndex == 0`) is synced to that planned
+  /// start time while preserving its lead offset. Day-before/multi-day offset
+  /// reminders (`dayOffset != 0`) are preserved as configured.
+  ({DateTime scheduledDate, TaskInstance? instance})?
+  _calculateNextNotificationTargetForNotif(
     TaskSchedule task,
     TaskScheduleRule s,
     RelativeTime notifRel, [
@@ -504,15 +775,19 @@ class PlatformNotificationService implements NotificationService {
     for (final inst in ruleInstances) {
       if (inst.status == TaskStatus.pending) {
         pendingInstances.add(inst);
+        if (inst.originalScheduledDate != null) {
+          resolvedDays.add(inst.originalScheduledDate!);
+        }
       } else {
         resolvedDays.add(inst.scheduledDate);
+        if (inst.originalScheduledDate != null) {
+          resolvedDays.add(inst.originalScheduledDate!);
+        }
       }
     }
 
     if (pendingInstances.isNotEmpty) {
-      pendingInstances.sort(
-        (a, b) => a.scheduledDate.compareTo(b.scheduledDate),
-      );
+      ({DateTime scheduledDate, TaskInstance instance})? earliest;
       for (final inst in pendingInstances) {
         final effectiveNotifRel =
             notifIndex < inst.notificationRelativeTimes.length
@@ -525,12 +800,48 @@ class PlatformNotificationService implements NotificationService {
                       inst.scheduledDate,
                     )
                   : notifRel);
-        final occurrenceDateTime = effectiveNotifRel.referenceTo(
+        var occurrenceDateTime = effectiveNotifRel.referenceTo(
           inst.scheduledDate,
         );
-        if (occurrenceDateTime.isAfter(now)) {
-          return occurrenceDateTime;
+
+        if (inst.plannedStartMinute != null &&
+            effectiveNotifRel.dayOffset == 0) {
+          final startDateTime = inst.startRelativeTime.referenceTo(
+            inst.scheduledDate,
+          );
+          final rawLead = startDateTime.difference(occurrenceDateTime);
+          final isLeadReminder =
+              rawLead >= Duration.zero &&
+              rawLead <= const Duration(minutes: 120);
+          if (isLeadReminder || notifIndex == 0) {
+            final plannedMin = inst.plannedStartMinute!.clamp(0, 1439);
+            final plannedDateTime = DateTime(
+              inst.scheduledDate.year,
+              inst.scheduledDate.month,
+              inst.scheduledDate.day,
+              plannedMin ~/ 60,
+              plannedMin % 60,
+            );
+            final leadDuration = isLeadReminder ? rawLead : Duration.zero;
+            final synced = plannedDateTime.subtract(leadDuration);
+            occurrenceDateTime =
+                (!synced.isAfter(now) && plannedDateTime.isAfter(now))
+                ? plannedDateTime
+                : synced;
+          }
         }
+
+        if (occurrenceDateTime.isAfter(now)) {
+          if (earliest == null ||
+              occurrenceDateTime.isBefore(earliest.scheduledDate) ||
+              (occurrenceDateTime.isAtSameMomentAs(earliest.scheduledDate) &&
+                  inst.id.compareTo(earliest.instance.id) < 0)) {
+            earliest = (scheduledDate: occurrenceDateTime, instance: inst);
+          }
+        }
+      }
+      if (earliest != null) {
+        return earliest;
       }
       if (s.schedulingPolicy is CompletionRelativePolicy) {
         return null;
@@ -562,7 +873,7 @@ class PlatformNotificationService implements NotificationService {
           : notifRel;
       final occurrenceDateTime = effectiveNotifRel.referenceTo(day);
       if (occurrenceDateTime.isAfter(now)) {
-        return occurrenceDateTime;
+        return (scheduledDate: occurrenceDateTime, instance: null);
       }
     }
 
@@ -596,10 +907,19 @@ class PlatformNotificationService implements NotificationService {
 /// and tracks all scheduled tasks in-memory for testing and local verification.
 class LoggingNotificationService implements NotificationService {
   final Map<String, TaskSchedule> _scheduledTasks = {};
+  final List<
+    ({String scheduleId, String? instanceId, String title, Duration delay})
+  >
+  _snoozed = [];
+  NotificationResponse? launchNotificationResponse;
 
   /// Exposes a read-only view of currently scheduled tasks.
   Map<String, TaskSchedule> get scheduledTasks =>
       Map.unmodifiable(_scheduledTasks);
+
+  /// Exposes a read-only view of snoozed notifications recorded in memory.
+  List<({String scheduleId, String? instanceId, String title, Duration delay})>
+  get snoozedNotifications => List.unmodifiable(_snoozed);
 
   @override
   Future<void> scheduleNotifications(TaskSchedule task) async {
@@ -623,6 +943,33 @@ class LoggingNotificationService implements NotificationService {
   }
 
   @override
+  Future<void> snoozeTaskNotification({
+    required String scheduleId,
+    String? instanceId,
+    required String title,
+    String? body,
+    CivilDay? scheduledDate,
+    Duration delay = const Duration(minutes: 15),
+  }) async {
+    _snoozed.add((
+      scheduleId: scheduleId,
+      instanceId: instanceId,
+      title: title,
+      delay: delay,
+    ));
+    debugPrint(
+      'Snoozed notification for $title ($scheduleId) by ${delay.inMinutes}m',
+    );
+  }
+
+  @override
+  Future<NotificationResponse?> getLaunchNotificationResponse() async {
+    final response = launchNotificationResponse;
+    launchNotificationResponse = null;
+    return response;
+  }
+
+  @override
   Future<void> cancelNotifications(String taskId) async {
     _scheduledTasks.remove(taskId);
     debugPrint('Cancelling all notifications for task ID: $taskId');
@@ -637,6 +984,7 @@ class LoggingNotificationService implements NotificationService {
   /// Clears all scheduled tasks in memory.
   void clear() {
     _scheduledTasks.clear();
+    _snoozed.clear();
   }
 
   @override

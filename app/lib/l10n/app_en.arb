@@ -1385,5 +1385,47 @@
   "timeFlexibilityLabel": "Time placement",
   "timeFlexibilityAuto": "Auto",
   "timeFlexibilityWindowed": "Flexible",
-  "timeFlexibilityPinned": "Fixed time"
+  "timeFlexibilityPinned": "Fixed time",
+  "runningBehindButtonLabel": "Running Behind",
+  "runningBehindSheetTitle": "I'm Running Behind",
+  "runningBehindSheetSubtitle": "Pick how your schedule changed — review every adjustment before anything moves.",
+  "runningBehindPresetPlus30": "+30 min",
+  "runningBehindPresetPlus1Hour": "+1 hour",
+  "runningBehindPresetBusyUntil": "Busy until {time}",
+  "@runningBehindPresetBusyUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "runningBehindPresetBusyUntilUnset": "Busy until...",
+  "runningBehindPresetLowEnergy": "Low Energy",
+  "runningBehindTriggeredFromTask": "Triggered from: {taskTitle}",
+  "@runningBehindTriggeredFromTask": {
+    "placeholders": {
+      "taskTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "runningBehindNoChangesTitle": "Everything still fits",
+  "runningBehindNoChangesSubtitle": "No tasks need to move or be skipped for this option.",
+  "runningBehindClearNonEssentialsNotice": "Keeps must-do tasks and fixed appointments; proposes moving or skipping optional tasks.",
+  "dayPlanSectionShifts": "Shifted Later Today",
+  "dayPlanReasonShift": "Shifted {fromTime} → {toTime} to fit open time",
+  "@dayPlanReasonShift": {
+    "placeholders": {
+      "fromTime": {
+        "type": "String"
+      },
+      "toTime": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationActionDone": "Done",
+  "notificationActionSnooze15m": "Snooze 15m",
+  "notificationActionRunningBehind": "Running Behind",
+  "notificationSnoozedBody": "Snoozed reminder for your task"
 }

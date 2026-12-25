@@ -2324,4 +2324,67 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get timeFlexibilityPinned => 'Hora fija';
+
+  @override
+  String get runningBehindButtonLabel => 'Voy con retraso';
+
+  @override
+  String get runningBehindSheetTitle => 'Voy con retraso';
+
+  @override
+  String get runningBehindSheetSubtitle =>
+      'Elige cómo cambió tu día — revisa cada ajuste antes de mover nada.';
+
+  @override
+  String get runningBehindPresetPlus30 => '+30 min';
+
+  @override
+  String get runningBehindPresetPlus1Hour => '+1 hora';
+
+  @override
+  String runningBehindPresetBusyUntil(String time) {
+    return 'Ocupado hasta $time';
+  }
+
+  @override
+  String get runningBehindPresetBusyUntilUnset => 'Ocupado hasta...';
+
+  @override
+  String get runningBehindPresetLowEnergy => 'Poca energía';
+
+  @override
+  String runningBehindTriggeredFromTask(String taskTitle) {
+    return 'Desde la tarea: $taskTitle';
+  }
+
+  @override
+  String get runningBehindNoChangesTitle => 'Todo sigue encajando';
+
+  @override
+  String get runningBehindNoChangesSubtitle =>
+      'No es necesario mover ni omitir ninguna tarea con esta opción.';
+
+  @override
+  String get runningBehindClearNonEssentialsNotice =>
+      'Mantiene tareas obligatorias y citas fijas; propone mover u omitir las opcionales.';
+
+  @override
+  String get dayPlanSectionShifts => 'Movidas más tarde hoy';
+
+  @override
+  String dayPlanReasonShift(String fromTime, String toTime) {
+    return 'Movida $fromTime → $toTime al tiempo libre';
+  }
+
+  @override
+  String get notificationActionDone => 'Hecho';
+
+  @override
+  String get notificationActionSnooze15m => 'Posponer 15m';
+
+  @override
+  String get notificationActionRunningBehind => 'Voy con retraso';
+
+  @override
+  String get notificationSnoozedBody => 'Recordatorio pospuesto para tu tarea';
 }

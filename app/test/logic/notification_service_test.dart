@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
 import 'package:nothing_ever_happens/logic/hive_local_data_source.dart';
+import 'package:nothing_ever_happens/logic/notification_action_handler.dart';
 import 'package:nothing_ever_happens/logic/notification_service.dart';
 import 'package:nothing_ever_happens/logic/task_schedule.dart';
 import 'package:nothing_ever_happens/logic/task_instance.dart';
@@ -21,6 +22,10 @@ class FakeFlutterLocalNotificationsPlugin extends Fake
   bool wasInitializedWhenCancelled = false;
   Future<void>? initDelay;
   InitializationSettings? initSettings;
+  DidReceiveNotificationResponseCallback? capturedNotificationResponseCallback;
+  DidReceiveBackgroundNotificationResponseCallback?
+  capturedBackgroundResponseCallback;
+  NotificationAppLaunchDetails? launchDetails;
   final List<Map<String, dynamic>> scheduled = [];
   final List<int> cancelled = [];
   bool cancelAllCalled = false;
@@ -37,7 +42,16 @@ class FakeFlutterLocalNotificationsPlugin extends Fake
     }
     initialized = true;
     initSettings = settings;
+    capturedNotificationResponseCallback = onDidReceiveNotificationResponse;
+    capturedBackgroundResponseCallback =
+        onDidReceiveBackgroundNotificationResponse;
     return true;
+  }
+
+  @override
+  Future<NotificationAppLaunchDetails?>
+  getNotificationAppLaunchDetails() async {
+    return launchDetails;
   }
 
   @override
@@ -59,6 +73,7 @@ class FakeFlutterLocalNotificationsPlugin extends Fake
       'scheduledDate': scheduledDate,
       'notificationDetails': notificationDetails,
       'androidScheduleMode': androidScheduleMode,
+      'payload': payload,
     });
   }
 
@@ -1222,6 +1237,407 @@ void main() {
         await service.scheduleNotifications(task);
 
         expect(reopenedBox.get('S-notif-reopen'), isNotEmpty);
+      },
+    );
+
+    test(
+      'Phase 2: attaches Done, Snooze 15m, and Running Behind actions plus structured payload',
+      () async {
+        final now = DateTime(2026, 12, 28, 8, 0);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        const day = CivilDay(year: 2026, month: 12, day: 28);
+        final instance = TaskInstance(
+          id: 'I-act-1',
+          scheduleId: 'S-act-1',
+          ruleId: 'R-act-1',
+          title: 'Take Medicine',
+          description: 'With breakfast',
+          scheduledDate: day,
+          startRelativeTime: const RelativeTime(hour: 9, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 10, minute: 0),
+        );
+        final task = TaskSchedule(
+          id: 'S-act-1',
+          title: 'Take Medicine',
+          description: 'With breakfast',
+          schedules: [
+            OneOffSchedule(
+              id: 'R-act-1',
+              date: day,
+              startRelativeTime: const RelativeTime(hour: 9, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 10, minute: 0),
+              notificationRelativeTimes: const [
+                RelativeTime(hour: 9, minute: 0),
+              ],
+            ),
+          ],
+        );
+
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [instance],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service.dispose);
+
+        await service.scheduleNotifications(task);
+
+        expect(mockPlugin.scheduled, hasLength(1));
+        final call = mockPlugin.scheduled.first;
+        final details = call['notificationDetails'] as NotificationDetails;
+        final actions = details.android?.actions ?? const [];
+        expect(
+          actions.map((a) => a.id).toList(),
+          equals([
+            NotificationActionIds.done,
+            NotificationActionIds.snooze15m,
+            NotificationActionIds.runningBehind,
+          ]),
+        );
+        expect(actions[0].showsUserInterface, isFalse);
+        expect(actions[1].showsUserInterface, isFalse);
+        expect(actions[2].showsUserInterface, isTrue);
+
+        final parsed = NotificationActionPayload.tryParse(
+          call['payload'] as String?,
+        );
+        expect(parsed, isNotNull);
+        expect(parsed!.scheduleId, equals('S-act-1'));
+        expect(parsed.instanceId, equals('I-act-1'));
+        expect(parsed.title, equals('Take Medicine'));
+        expect(parsed.scheduledDate, equals(day));
+      },
+    );
+
+    test(
+      'Phase 2: syncs primary reminder to plannedStartMinute while preserving lead offset',
+      () async {
+        final now = DateTime(2026, 12, 28, 8, 0);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        const day = CivilDay(year: 2026, month: 12, day: 28);
+        // Rule reminds 15 minutes before startRelativeTime (09:45 for 10:00 start).
+        // Planner shifted task to 14:30 -> reminder should fire at 14:15!
+        final instance = TaskInstance(
+          id: 'I-sync-1',
+          scheduleId: 'S-sync-1',
+          ruleId: 'R-sync-1',
+          title: 'Write Report',
+          description: '',
+          scheduledDate: day,
+          startRelativeTime: const RelativeTime(hour: 10, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+          plannedStartMinute: 14 * 60 + 30,
+          plannedEndMinute: 15 * 60 + 30,
+        );
+        final task = TaskSchedule(
+          id: 'S-sync-1',
+          title: 'Write Report',
+          description: '',
+          schedules: [
+            OneOffSchedule(
+              id: 'R-sync-1',
+              date: day,
+              startRelativeTime: const RelativeTime(hour: 10, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+              notificationRelativeTimes: const [
+                RelativeTime(hour: 9, minute: 45),
+              ],
+            ),
+          ],
+        );
+
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [instance],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service.dispose);
+
+        await service.scheduleNotifications(task);
+
+        expect(mockPlugin.scheduled, hasLength(1));
+        final fireAt =
+            mockPlugin.scheduled.first['scheduledDate'] as tz.TZDateTime;
+        expect(fireAt.hour, equals(14));
+        expect(fireAt.minute, equals(15));
+      },
+    );
+
+    test(
+      'Phase 2: snoozeTaskNotification schedules +15m alarm and cancels cleanly with task',
+      () async {
+        final now = DateTime(2026, 12, 28, 10, 0);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service.dispose);
+
+        await service.snoozeTaskNotification(
+          scheduleId: 'S-snooze',
+          instanceId: 'I-snooze',
+          title: 'Call Plumber',
+          delay: const Duration(minutes: 15),
+        );
+
+        expect(mockPlugin.scheduled, hasLength(1));
+        final call = mockPlugin.scheduled.first;
+        final fireAt = call['scheduledDate'] as tz.TZDateTime;
+        expect(fireAt.hour, equals(10));
+        expect(fireAt.minute, equals(15));
+        final snoozeId = call['id'] as int;
+
+        await service.cancelNotifications('S-snooze');
+        expect(mockPlugin.cancelled, contains(snoozeId));
+      },
+    );
+
+    test(
+      'Phase 2: getLaunchNotificationResponse returns response when launched via notification',
+      () async {
+        mockPlugin.launchDetails = const NotificationAppLaunchDetails(
+          true,
+          notificationResponse: NotificationResponse(
+            notificationResponseType:
+                NotificationResponseType.selectedNotificationAction,
+            actionId: NotificationActionIds.runningBehind,
+            payload: '{"scheduleId":"S-1","title":"Laundry"}',
+          ),
+        );
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service.dispose);
+
+        final launch = await service.getLaunchNotificationResponse();
+        expect(launch, isNotNull);
+        expect(launch!.actionId, equals(NotificationActionIds.runningBehind));
+
+        // M3: Subsequent calls return null once consumed.
+        final secondRead = await service.getLaunchNotificationResponse();
+        expect(secondRead, isNull);
+      },
+    );
+
+    test(
+      'M1: preserves day-before (dayOffset: -1) reminder while syncing same-day lead reminder at notifIndex > 0 and falling back to plannedDateTime when lead is in the past',
+      () async {
+        // Now is 14:10 on Dec 28.
+        final now = DateTime(2026, 12, 28, 14, 10);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        const dec29 = CivilDay(year: 2026, month: 12, day: 29);
+        // Rule has:
+        //  [0] day-before at 18:00 (Dec 28 18:00) -> MUST stay Dec 28 18:00!
+        //  [1] 30m lead before 09:00 start (08:30 same day) -> MUST sync to 13:30 for planned 14:00!
+        final instTomorrow = TaskInstance(
+          id: 'I-m1',
+          scheduleId: 'S-m1',
+          ruleId: 'R-m1',
+          title: 'Dentist Prep',
+          description: '',
+          scheduledDate: dec29,
+          startRelativeTime: const RelativeTime(hour: 9, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+          plannedStartMinute: 14 * 60,
+          plannedEndMinute: 15 * 60,
+        );
+        final taskTomorrow = TaskSchedule(
+          id: 'S-m1',
+          title: 'Dentist Prep',
+          description: '',
+          schedules: [
+            OneOffSchedule(
+              id: 'R-m1',
+              date: dec29,
+              startRelativeTime: const RelativeTime(hour: 9, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+              notificationRelativeTimes: const [
+                RelativeTime(dayOffset: -1, hour: 18, minute: 0),
+                RelativeTime(dayOffset: 0, hour: 8, minute: 30),
+              ],
+            ),
+          ],
+        );
+
+        final service = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [instTomorrow],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service.dispose);
+
+        await service.scheduleNotifications(taskTomorrow);
+
+        expect(mockPlugin.scheduled, hasLength(2));
+        final firstFire =
+            mockPlugin.scheduled[0]['scheduledDate'] as tz.TZDateTime;
+        final secondFire =
+            mockPlugin.scheduled[1]['scheduledDate'] as tz.TZDateTime;
+        // [0] day-before stays Dec 28 18:00
+        expect(firstFire.day, equals(28));
+        expect(firstFire.hour, equals(18));
+        expect(firstFire.minute, equals(0));
+        // [1] same-day 30m lead syncs to Dec 29 13:30 (14:00 - 30m)
+        expect(secondFire.day, equals(29));
+        expect(secondFire.hour, equals(13));
+        expect(secondFire.minute, equals(30));
+
+        // Past-lead-but-future-planned fallback:
+        // Now is 14:10; planned is 14:20 today; lead is 30m (13:50 is in past) -> falls back to 14:20!
+        mockPlugin.scheduled.clear();
+        const dec28 = CivilDay(year: 2026, month: 12, day: 28);
+        final instSoon = TaskInstance(
+          id: 'I-m1-soon',
+          scheduleId: 'S-m1-soon',
+          ruleId: 'R-m1-soon',
+          title: 'Quick Call',
+          description: '',
+          scheduledDate: dec28,
+          startRelativeTime: const RelativeTime(hour: 10, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+          plannedStartMinute: 14 * 60 + 20,
+          plannedEndMinute: 14 * 60 + 50,
+        );
+        final taskSoon = TaskSchedule(
+          id: 'S-m1-soon',
+          title: 'Quick Call',
+          description: '',
+          schedules: [
+            OneOffSchedule(
+              id: 'R-m1-soon',
+              date: dec28,
+              startRelativeTime: const RelativeTime(hour: 10, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 18, minute: 0),
+              notificationRelativeTimes: const [
+                RelativeTime(dayOffset: 0, hour: 9, minute: 30),
+              ],
+            ),
+          ],
+        );
+        final service2 = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [instSoon],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service2.dispose);
+        await service2.scheduleNotifications(taskSoon);
+        expect(mockPlugin.scheduled, hasLength(1));
+        final fallbackFire =
+            mockPlugin.scheduled.first['scheduledDate'] as tz.TZDateTime;
+        expect(fallbackFire.hour, equals(14));
+        expect(fallbackFire.minute, equals(20));
+      },
+    );
+
+    test(
+      'M2: punted originalScheduledDate prevents ghost reminder and multi-instance same-day picks earliest future alarm',
+      () async {
+        final now = DateTime(2026, 12, 28, 7, 0);
+        AppClock.setMockTime(now);
+        addTearDown(AppClock.reset);
+
+        const mon = CivilDay(year: 2026, month: 12, day: 28);
+        const tue = CivilDay(year: 2026, month: 12, day: 29);
+
+        final rule = DailySchedule(
+          id: 'R-daily-m2',
+          startDate: mon,
+          interval: 1,
+          startRelativeTime: const RelativeTime(hour: 8, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 20, minute: 0),
+          notificationRelativeTimes: const [RelativeTime(hour: 9, minute: 0)],
+        );
+        final task = TaskSchedule(
+          id: 'S-daily-m2',
+          title: 'Daily Walk',
+          description: '',
+          schedules: [rule],
+        );
+
+        // Monday occurrence was punted to Tuesday and completed on Monday morning!
+        final completedPunted = TaskInstance(
+          id: 'I-mon-done',
+          scheduleId: task.id,
+          ruleId: rule.id,
+          title: 'Daily Walk',
+          description: '',
+          scheduledDate: tue,
+          originalScheduledDate: mon,
+          startRelativeTime: const RelativeTime(hour: 8, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 20, minute: 0),
+          status: TaskStatus.completed,
+        );
+
+        final service1 = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [completedPunted],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service1.dispose);
+        await service1.scheduleNotifications(task);
+
+        // Neither Monday (originalScheduledDate) nor Tuesday (scheduledDate) should fire!
+        // Next reminder must jump to Wednesday Dec 30!
+        expect(mockPlugin.scheduled, hasLength(1));
+        final nextDate =
+            mockPlugin.scheduled.first['scheduledDate'] as tz.TZDateTime;
+        expect(nextDate.day, equals(30));
+
+        // Same-day multi-instance tie-breaking: later instance listed first must still pick earlier alarm!
+        mockPlugin.scheduled.clear();
+        final laterInst = TaskInstance(
+          id: 'I-later',
+          scheduleId: task.id,
+          ruleId: rule.id,
+          title: 'Daily Walk',
+          description: '',
+          scheduledDate: tue,
+          startRelativeTime: const RelativeTime(hour: 8, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 20, minute: 0),
+          plannedStartMinute: 17 * 60,
+          plannedEndMinute: 17 * 60 + 30,
+        );
+        final earlierInst = TaskInstance(
+          id: 'I-earlier',
+          scheduleId: task.id,
+          ruleId: rule.id,
+          title: 'Daily Walk',
+          description: '',
+          scheduledDate: tue,
+          originalScheduledDate: mon,
+          startRelativeTime: const RelativeTime(hour: 8, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 20, minute: 0),
+          plannedStartMinute: 8 * 60,
+          plannedEndMinute: 8 * 60 + 30,
+        );
+
+        final service2 = PlatformNotificationService(
+          plugin: mockPlugin,
+          instancesLookup: (_) => [laterInst, earlierInst],
+          registerBackgroundCallback: false,
+        );
+        addTearDown(service2.dispose);
+        await service2.scheduleNotifications(task);
+
+        expect(mockPlugin.scheduled, hasLength(1));
+        final chosenFire =
+            mockPlugin.scheduled.first['scheduledDate'] as tz.TZDateTime;
+        expect(chosenFire.day, equals(29));
+        expect(chosenFire.hour, equals(8));
+        final chosenPayload = NotificationActionPayload.tryParse(
+          mockPlugin.scheduled.first['payload'] as String?,
+        );
+        expect(chosenPayload?.instanceId, equals('I-earlier'));
       },
     );
   });

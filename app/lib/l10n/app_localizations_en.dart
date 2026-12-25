@@ -2304,4 +2304,67 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get timeFlexibilityPinned => 'Fixed time';
+
+  @override
+  String get runningBehindButtonLabel => 'Running Behind';
+
+  @override
+  String get runningBehindSheetTitle => 'I\'m Running Behind';
+
+  @override
+  String get runningBehindSheetSubtitle =>
+      'Pick how your schedule changed — review every adjustment before anything moves.';
+
+  @override
+  String get runningBehindPresetPlus30 => '+30 min';
+
+  @override
+  String get runningBehindPresetPlus1Hour => '+1 hour';
+
+  @override
+  String runningBehindPresetBusyUntil(String time) {
+    return 'Busy until $time';
+  }
+
+  @override
+  String get runningBehindPresetBusyUntilUnset => 'Busy until...';
+
+  @override
+  String get runningBehindPresetLowEnergy => 'Low Energy';
+
+  @override
+  String runningBehindTriggeredFromTask(String taskTitle) {
+    return 'Triggered from: $taskTitle';
+  }
+
+  @override
+  String get runningBehindNoChangesTitle => 'Everything still fits';
+
+  @override
+  String get runningBehindNoChangesSubtitle =>
+      'No tasks need to move or be skipped for this option.';
+
+  @override
+  String get runningBehindClearNonEssentialsNotice =>
+      'Keeps must-do tasks and fixed appointments; proposes moving or skipping optional tasks.';
+
+  @override
+  String get dayPlanSectionShifts => 'Shifted Later Today';
+
+  @override
+  String dayPlanReasonShift(String fromTime, String toTime) {
+    return 'Shifted $fromTime → $toTime to fit open time';
+  }
+
+  @override
+  String get notificationActionDone => 'Done';
+
+  @override
+  String get notificationActionSnooze15m => 'Snooze 15m';
+
+  @override
+  String get notificationActionRunningBehind => 'Running Behind';
+
+  @override
+  String get notificationSnoozedBody => 'Snoozed reminder for your task';
 }

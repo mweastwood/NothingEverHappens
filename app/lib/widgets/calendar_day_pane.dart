@@ -16,6 +16,7 @@ import 'calendar_day_timeline_view.dart';
 import 'calendar_month_card.dart';
 import 'calendar_task_details_sheet.dart';
 import 'day_plan_banner.dart';
+import 'running_behind_sheet.dart';
 
 final Map<String, DateFormat> _dayHeaderDateFormatCache = {};
 
@@ -209,7 +210,8 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
             final wideToggle = toggleTextLength > 18;
             final singleRowThreshold =
                 (widget.mode == CalendarDayPaneMode.timeline ? 410.0 : 370.0) +
-                (wideToggle ? 44.0 : 0.0);
+                (wideToggle ? 44.0 : 0.0) +
+                (isToday ? 36.0 : 0.0);
             final useStackedHeader =
                 textScaled || constraints.maxWidth < singleRowThreshold;
 
@@ -262,6 +264,16 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
               ),
             );
 
+            final runningBehindButton = isToday
+                ? IconButton(
+                    key: const Key('calendar_pane_running_behind_button'),
+                    icon: const Icon(Icons.schedule_send_outlined, size: 19),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: context.l10n.runningBehindButtonLabel,
+                    onPressed: () => RunningBehindSheet.show(context),
+                  )
+                : null;
+
             final expandButton =
                 (widget.mode == CalendarDayPaneMode.timeline &&
                     widget.onExpandTimeline != null)
@@ -292,6 +304,7 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
                     Row(
                       children: [
                         Expanded(child: dateAndTodayRow),
+                        ?runningBehindButton,
                         ?expandButton,
                         addButton,
                       ],
@@ -336,6 +349,7 @@ class _CalendarDayPaneState extends ConsumerState<CalendarDayPane> {
                   ),
                   const SizedBox(width: 6),
                   _buildModeToggle(context, theme),
+                  ?runningBehindButton,
                   ?expandButton,
                   addButton,
                 ],

@@ -133,6 +133,8 @@ class DayPlanProposal {
 
   bool get hasMajorChanges => changes.any((c) => c.isMajor);
 
+  bool get hasAnyChanges => changes.isNotEmpty;
+
   bool get isEmpty => changes.isEmpty;
 
   /// Deterministic fingerprint of all major changes so a dismissed proposal stays
@@ -236,6 +238,16 @@ class DayPlanSolver {
   const DayPlanSolver();
 
   /// Computes a deterministic day plan and confirm-first proposal for [day].
+  ///
+  /// When [clearNonEssentials] is `true`, flexible tasks with
+  /// [OverbookPolicy.punt] or [OverbookPolicy.skip] are cleared from [day]
+  /// (proposing punts/skips immediately) while pinned appointments and
+  /// [OverbookPolicy.mustDo] tasks remain scheduled.
+  ///
+  /// When [baselineStartMinuteByInstanceId] is provided (for example from a
+  /// full-day baseline plan prior to a mid-day replan), flexible tasks placed
+  /// at a different start minute than their persisted [TaskInstance.plannedStartMinute]
+  /// or baseline slot emit [DayPlanChangeType.shift] entries.
   DayPlanResult planDay({
     required CivilDay day,
     required List<TaskInstance> instances,
@@ -245,6 +257,8 @@ class DayPlanSolver {
     int defaultDurationMinutes = defaultUnestimatedDurationMinutes,
     int lookaheadDays = defaultLookaheadDays,
     Map<String, DateTime> lastCompletionByScheduleId = const {},
+    bool clearNonEssentials = false,
+    Map<String, int>? baselineStartMinuteByInstanceId,
   }) {
     final safeEffectiveStart = effectiveStartMinute.clamp(0, 1440);
     final safeDefaultDuration = defaultDurationMinutes.clamp(5, 240);
@@ -275,29 +289,8 @@ class DayPlanSolver {
     final overrideHours = settings.dailyCapacityOverrides?[dateKey];
     final hasScalarOverride = overrideHours != null;
 
-    final int usableBudgetMinutes;
-    if (hasScalarOverride) {
-      final overrideMins = (overrideHours * 60.0).round().clamp(0, 1440);
-      if (hasBlockSchedule) {
-        final remainingPreferredMinutes =
-            TimeInterval.totalMinutes(remainingPreferred);
-        usableBudgetMinutes = overrideMins < remainingPreferredMinutes
-            ? overrideMins
-            : remainingPreferredMinutes;
-      } else {
-        usableBudgetMinutes = overrideMins;
-      }
-    } else if (hasBlockSchedule) {
-      final remainingPreferredMinutes =
-          TimeInterval.totalMinutes(remainingPreferred);
-      usableBudgetMinutes =
-          (remainingPreferredMinutes * (1.0 - safeBuffer)).round();
-    } else {
-      final scalarHours = settings.getCapacityForDate(day.toDateTime());
-      usableBudgetMinutes = (scalarHours * 60.0).round().clamp(0, 1440);
-    }
-
-    // Separate today's completed and pending instances.
+    // Separate today's completed and pending instances first so mid-day scalar
+    // override accounting knows how much work was already completed today.
     final dayInstances =
         instances.where((i) => i.scheduledDate == day).toList();
     int completedMinutes = 0;
@@ -314,12 +307,38 @@ class DayPlanSolver {
       }
     }
 
-    // When planning a full day (effectiveStartMinute == 0), completed tasks
-    // consume part of today's budget. When replanning mid-day from `now`,
-    // remainingPreferred already reflects only future time, so we only count
-    // completed work against scalar-capacity days without time blocks.
+    final int usableBudgetMinutes;
+    if (hasScalarOverride) {
+      final overrideMins = (overrideHours * 60.0).round().clamp(0, 1440);
+      if (hasBlockSchedule) {
+        final remainingPreferredMinutes =
+            TimeInterval.totalMinutes(remainingPreferred);
+        final physicalCap = safeEffectiveStart > 0
+            ? completedMinutes + remainingPreferredMinutes
+            : remainingPreferredMinutes;
+        usableBudgetMinutes =
+            overrideMins < physicalCap ? overrideMins : physicalCap;
+      } else {
+        usableBudgetMinutes = overrideMins;
+      }
+    } else if (hasBlockSchedule) {
+      final remainingPreferredMinutes =
+          TimeInterval.totalMinutes(remainingPreferred);
+      usableBudgetMinutes =
+          (remainingPreferredMinutes * (1.0 - safeBuffer)).round();
+    } else {
+      final scalarHours = settings.getCapacityForDate(day.toDateTime());
+      usableBudgetMinutes = (scalarHours * 60.0).round().clamp(0, 1440);
+    }
+
+    // When planning a full day (effectiveStartMinute == 0) or enforcing a
+    // full-day scalar budget/override, completed tasks consume part of today's
+    // budget. When replanning mid-day from `now` on a pure block-scheduled day,
+    // remainingPreferred already reflects only future open time.
     int budgetUsed =
-        (safeEffectiveStart == 0 || !hasBlockSchedule) ? completedMinutes : 0;
+        (safeEffectiveStart == 0 || !hasBlockSchedule || hasScalarOverride)
+            ? completedMinutes
+            : 0;
 
     final pinnedTasks = <TaskInstance>[];
     final flexibleTasks = <TaskInstance>[];
@@ -462,13 +481,24 @@ class DayPlanSolver {
           : safeEffectiveStart;
       final allowedEnd = window.endMinute;
 
+      final bool clearedAsNonEssential =
+          clearNonEssentials && policy != OverbookPolicy.mustDo;
+      final bool hasConfirmedSlot = inst.plannedStartMinute != null &&
+          (inst.statusReason == InstanceStatusReason.userModified.value ||
+              inst.statusReason == InstanceStatusReason.userPunted.value);
+      final int? confirmedStart =
+          hasConfirmedSlot ? inst.plannedStartMinute!.clamp(0, 1439) : null;
+      final bool allowFallbackEarlier = safeEffectiveStart == 0;
+
       final bool withinBudget = (budgetUsed + duration) <= usableBudgetMinutes;
-      final int? preferredStart = withinBudget
-          ? _findFirstSlot(
+      final int? preferredStart = (!clearedAsNonEssential && withinBudget)
+          ? _findSlotRespectingConfirmed(
               remainingPreferred,
               durationMinutes: duration,
               earliestStart: allowedStart,
               latestEnd: allowedEnd,
+              confirmedStartMinute: confirmedStart,
+              allowFallbackEarlier: allowFallbackEarlier,
             )
           : null;
 
@@ -490,25 +520,27 @@ class DayPlanSolver {
         plannedMinutes += duration;
         budgetUsed += duration;
 
-        if (inst.plannedStartMinute != null &&
-            inst.plannedStartMinute != preferredStart) {
+        final prevStart = inst.plannedStartMinute ??
+            baselineStartMinuteByInstanceId?[inst.id];
+        if (prevStart != null && prevStart != preferredStart) {
           changes.add(
             DayPlanChange(
               type: DayPlanChangeType.shift,
               instance: inst,
               sourceDay: day,
-              previousStartMinute: inst.plannedStartMinute,
+              previousStartMinute: prevStart,
               proposedStartMinute: preferredStart,
               proposedEndMinute: slotEnd,
               reason:
-                  'Shifted ${_formatMinute(inst.plannedStartMinute!)} → ${_formatMinute(preferredStart)} to fit open time',
+                  'Shifted ${_formatMinute(prevStart)} → ${_formatMinute(preferredStart)} to fit open time',
             ),
           );
         }
         continue;
       }
 
-      // Task does not fit within preferred open time / budget.
+      // Task does not fit within preferred open time / budget (or was cleared
+      // as non-essential in Low Energy mode).
       switch (policy) {
         case OverbookPolicy.skip:
           changes.add(
@@ -516,11 +548,13 @@ class DayPlanSolver {
               type: DayPlanChangeType.skip,
               instance: inst,
               sourceDay: day,
-              reason: _buildCapacityReason(
-                hasBlockSchedule: hasBlockSchedule,
-                hasSoftBlocks: resolved.softBlocks.isNotEmpty,
-                actionVerb: 'Skip routine task today',
-              ),
+              reason: clearedAsNonEssential
+                  ? 'Skip routine task today to clear non-essentials and recharge'
+                  : _buildCapacityReason(
+                      hasBlockSchedule: hasBlockSchedule,
+                      hasSoftBlocks: resolved.softBlocks.isNotEmpty,
+                      actionVerb: 'Skip routine task today',
+                    ),
             ),
           );
           break;
@@ -559,8 +593,9 @@ class DayPlanSolver {
                 targetDay: puntTarget.day,
                 proposedStartMinute: puntTarget.startMinute,
                 proposedEndMinute: puntTarget.endMinute,
-                reason:
-                    'Move to ${_formatDayLabel(puntTarget.day, relativeTo: day)} at ${_formatMinute(puntTarget.startMinute)} to avoid overbooking${resolved.softBlocks.isNotEmpty ? ' and protect your Fun block' : ''}',
+                reason: clearedAsNonEssential
+                    ? 'Move to ${_formatDayLabel(puntTarget.day, relativeTo: day)} at ${_formatMinute(puntTarget.startMinute)} to clear non-essentials today'
+                    : 'Move to ${_formatDayLabel(puntTarget.day, relativeTo: day)} at ${_formatMinute(puntTarget.startMinute)} to avoid overbooking${resolved.softBlocks.isNotEmpty ? ' and protect your Fun block' : ''}',
               ),
             );
           } else {
@@ -580,11 +615,13 @@ class DayPlanSolver {
           if (hasBlockSchedule && (!hasScalarOverride || overrideHours > 0)) {
             // 1. For must-do tasks, first try dipping into the breathing-room
             // buffer in non-soft open time before touching any Fun block.
-            final bufferStart = _findFirstSlot(
+            final bufferStart = _findSlotRespectingConfirmed(
               remainingPreferred,
               durationMinutes: duration,
               earliestStart: allowedStart,
               latestEnd: allowedEnd,
+              confirmedStartMinute: confirmedStart,
+              allowFallbackEarlier: allowFallbackEarlier,
             );
             if (bufferStart != null) {
               final slotEnd = bufferStart + duration;
@@ -604,18 +641,19 @@ class DayPlanSolver {
               plannedMinutes += duration;
               budgetUsed += duration;
 
-              if (inst.plannedStartMinute != null &&
-                  inst.plannedStartMinute != bufferStart) {
+              final prevStart = inst.plannedStartMinute ??
+                  baselineStartMinuteByInstanceId?[inst.id];
+              if (prevStart != null && prevStart != bufferStart) {
                 changes.add(
                   DayPlanChange(
                     type: DayPlanChangeType.shift,
                     instance: inst,
                     sourceDay: day,
-                    previousStartMinute: inst.plannedStartMinute,
+                    previousStartMinute: prevStart,
                     proposedStartMinute: bufferStart,
                     proposedEndMinute: slotEnd,
                     reason:
-                        'Shifted ${_formatMinute(inst.plannedStartMinute!)} → ${_formatMinute(bufferStart)} to fit must-do task',
+                        'Shifted ${_formatMinute(prevStart)} → ${_formatMinute(bufferStart)} to fit must-do task',
                   ),
                 );
               }
@@ -623,11 +661,13 @@ class DayPlanSolver {
             }
 
             // 2. Next, try borrowing from a soft-protected block (e.g. Fun).
-            final softStart = _findFirstSlot(
+            final softStart = _findSlotRespectingConfirmed(
               remainingWithSoft,
               durationMinutes: duration,
               earliestStart: allowedStart,
               latestEnd: allowedEnd,
+              confirmedStartMinute: confirmedStart,
+              allowFallbackEarlier: allowFallbackEarlier,
             );
             if (softStart != null) {
               final slotEnd = softStart + duration;
@@ -720,6 +760,8 @@ class DayPlanSolver {
     int defaultDurationMinutes = defaultUnestimatedDurationMinutes,
     int lookaheadDays = defaultLookaheadDays,
     Map<String, DateTime> lastCompletionByScheduleId = const {},
+    bool clearNonEssentials = false,
+    Map<String, int>? baselineStartMinuteByInstanceId,
   }) {
     return planDay(
       day: day,
@@ -730,6 +772,8 @@ class DayPlanSolver {
       defaultDurationMinutes: defaultDurationMinutes,
       lookaheadDays: lookaheadDays,
       lastCompletionByScheduleId: lastCompletionByScheduleId,
+      clearNonEssentials: clearNonEssentials,
+      baselineStartMinuteByInstanceId: baselineStartMinuteByInstanceId,
     );
   }
 
@@ -819,6 +863,35 @@ class DayPlanSolver {
       return cmp != 0 ? cmp : a.endMinute.compareTo(b.endMinute);
     });
     return spans;
+  }
+
+  static int? _findSlotRespectingConfirmed(
+    List<TimeInterval> openIntervals, {
+    required int durationMinutes,
+    required int earliestStart,
+    required int latestEnd,
+    int? confirmedStartMinute,
+    required bool allowFallbackEarlier,
+  }) {
+    if (confirmedStartMinute != null) {
+      final confirmedEarliest = confirmedStartMinute > earliestStart
+          ? confirmedStartMinute
+          : earliestStart;
+      final confirmedSlot = _findFirstSlot(
+        openIntervals,
+        durationMinutes: durationMinutes,
+        earliestStart: confirmedEarliest,
+        latestEnd: latestEnd,
+      );
+      if (confirmedSlot != null) return confirmedSlot;
+      if (!allowFallbackEarlier) return null;
+    }
+    return _findFirstSlot(
+      openIntervals,
+      durationMinutes: durationMinutes,
+      earliestStart: earliestStart,
+      latestEnd: latestEnd,
+    );
   }
 
   static int? _findFirstSlot(

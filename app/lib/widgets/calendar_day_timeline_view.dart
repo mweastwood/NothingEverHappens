@@ -19,6 +19,7 @@ import '../logic/user_settings_repository.dart';
 import '../screens/create_task_screen.dart';
 import 'calendar_day_details_sheet.dart';
 import 'day_plan_banner.dart';
+import 'running_behind_sheet.dart';
 import 'time_blocks_editor_sheet.dart';
 import 'timeline_task_card.dart';
 
@@ -492,11 +493,13 @@ class CalendarDayTimelineViewState
           ),
           IconButton(
             icon: const Icon(Icons.chevron_left),
+            visualDensity: VisualDensity.compact,
             tooltip: context.l10n.calendarPreviousDay,
             onPressed: _goToPrevious,
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right),
+            visualDensity: VisualDensity.compact,
             tooltip: context.l10n.calendarNextDay,
             onPressed: _goToNext,
           ),
@@ -506,8 +509,17 @@ class CalendarDayTimelineViewState
             label: Text(context.l10n.calendarJumpToToday),
             onPressed: jumpToToday,
           ),
+          if (indexToDay(_currentPageIndex) == widget.today)
+            IconButton(
+              key: const Key('calendar_timeline_running_behind_button'),
+              icon: const Icon(Icons.schedule_send_outlined, size: 20),
+              visualDensity: VisualDensity.compact,
+              tooltip: context.l10n.runningBehindButtonLabel,
+              onPressed: () => RunningBehindSheet.show(context),
+            ),
           IconButton(
             icon: const Icon(Icons.add),
+            visualDensity: VisualDensity.compact,
             tooltip: context.l10n.addTaskTooltip,
             onPressed: () {
               Navigator.of(context).push(

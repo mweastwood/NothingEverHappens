@@ -19,6 +19,7 @@ import '../widgets/app_snackbar.dart';
 import '../widgets/edit_capacity_sheet.dart';
 import '../widgets/default_capacity_template_sheet.dart';
 import '../widgets/day_plan_banner.dart';
+import '../widgets/running_behind_sheet.dart';
 import '../logic/system_tasks/system_task_providers.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -109,7 +110,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
           DayPlanBanner(
             day: CivilDay.fromDateTime(today),
-            margin: const EdgeInsets.only(bottom: 16),
+            margin: const EdgeInsets.only(bottom: 12),
+          ),
+
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FilledButton.tonalIcon(
+                key: const Key('dashboard_running_behind_button'),
+                onPressed: () => RunningBehindSheet.show(context),
+                icon: const Icon(Icons.schedule_send_outlined, size: 18),
+                label: Text(context.l10n.runningBehindButtonLabel),
+              ),
+            ),
           ),
 
           // Combined Activity & Capacity Timeline Card
