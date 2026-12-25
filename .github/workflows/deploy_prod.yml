@@ -47,7 +47,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Build Web App
         run: flutter build web --release --target lib/main_prod.dart --build-name=$VERSION_NAME --build-number=$VERSION_CODE --dart-define=REVENUECAT_API_KEY=${{ secrets.REVENUECAT_STRIPE_API_KEY_PROD }} --dart-define=APP_VERSION=v$VERSION_NAME --dart-define=GIT_HASH=${{ github.sha }}
@@ -59,6 +59,7 @@ jobs:
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_NOTHING_EVER_HAPPENS_PROD }}'
           channelId: live
           projectId: nothing-ever-happens-prod
+          firebaseToolsVersion: '15.31.0'
         env:
           FIREBASE_CLI_PREVIEWS: hostingchannels
 
@@ -109,7 +110,7 @@ jobs:
       - name: Build Android APK
         run: flutter build apk --release --flavor prod --target lib/main_prod.dart --build-name=$VERSION_NAME --build-number=$VERSION_CODE --dart-define=REVENUECAT_API_KEY=${{ secrets.REVENUECAT_GOOGLE_PLAY_API_KEY_PROD }} --dart-define=APP_VERSION=v$VERSION_NAME --dart-define=GIT_HASH=${{ github.sha }}
         env:
-          ANDROID_KEYSTORE_PATH: "release.keystore"
+          ANDROID_KEYSTORE_PATH: "${{ github.workspace }}/app/android/app/release.keystore"
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -169,7 +170,7 @@ jobs:
       - name: Build Android AppBundle
         run: flutter build appbundle --release --flavor prod --target lib/main_prod.dart --build-name=$VERSION_NAME --build-number=$VERSION_CODE --dart-define=REVENUECAT_API_KEY=${{ secrets.REVENUECAT_GOOGLE_PLAY_API_KEY_PROD }} --dart-define=APP_VERSION=v$VERSION_NAME --dart-define=GIT_HASH=${{ github.sha }}
         env:
-          ANDROID_KEYSTORE_PATH: "release.keystore"
+          ANDROID_KEYSTORE_PATH: "${{ github.workspace }}/app/android/app/release.keystore"
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

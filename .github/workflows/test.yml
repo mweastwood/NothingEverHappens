@@ -185,9 +185,9 @@ jobs:
           flutter.versionCode=1
           EOF
 
-      - name: Run Wear OS unit tests and build dev/prod debug APKs
+      - name: Run Wear OS unit tests, release lint, and build dev/prod debug APKs
         working-directory: ./app/android
-        run: gradle :wear:testDevDebugUnitTest :wear:assembleDevDebug :wear:assembleProdDebug
+        run: gradle :wear:testDevDebugUnitTest :wear:assembleDevDebug :wear:assembleProdDebug :wear:lintVitalProdRelease
 
 
 
