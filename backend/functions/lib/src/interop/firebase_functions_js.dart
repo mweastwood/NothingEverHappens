@@ -12,9 +12,17 @@ class JsHttpRequest implements HttpRequest {
   @override
   final Map<String, dynamic> headers;
   @override
+  final Map<String, dynamic> query;
+  @override
   final dynamic body;
 
-  JsHttpRequest._(this.rawReq, this.method, this.headers, this.body);
+  JsHttpRequest._(
+    this.rawReq,
+    this.method,
+    this.headers,
+    this.query,
+    this.body,
+  );
 
   factory JsHttpRequest(js.JsObject req) {
     final method = (req['method'] as String?) ?? 'GET';
@@ -29,6 +37,21 @@ class JsHttpRequest implements HttpRequest {
           headersMap = Map<String, dynamic>.from(
             jsonDecode(jsonHeaders) as Map,
           );
+        }
+      } catch (_) {}
+    }
+
+    Map<String, dynamic> queryMap = {};
+    final rawQuery = req['query'];
+    if (rawQuery != null) {
+      try {
+        final jsonQuery =
+            js.context['JSON'].callMethod('stringify', [rawQuery]) as String?;
+        if (jsonQuery != null) {
+          final decoded = jsonDecode(jsonQuery);
+          if (decoded is Map) {
+            queryMap = Map<String, dynamic>.from(decoded);
+          }
         }
       } catch (_) {}
     }
@@ -55,7 +78,7 @@ class JsHttpRequest implements HttpRequest {
       }
     }
 
-    return JsHttpRequest._(req, method, headersMap, bodyData);
+    return JsHttpRequest._(req, method, headersMap, queryMap, bodyData);
   }
 }
 
@@ -159,3 +182,9 @@ dynamic onSchedule(
 
   return scheduler.callMethod('onSchedule', [jsOptions, jsCallback]);
 }
+
+HttpRequest wrapRawHttpRequest(dynamic rawReq) =>
+    JsHttpRequest(rawReq as js.JsObject);
+
+HttpResponse wrapRawHttpResponse(dynamic rawRes) =>
+    JsHttpResponse(rawRes as js.JsObject);

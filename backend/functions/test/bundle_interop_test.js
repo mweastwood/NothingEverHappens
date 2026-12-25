@@ -26,6 +26,9 @@ async function runTests() {
     'processFamilySchedule',
     'requestPartnerHelp',
     'respondPartnerHelp',
+    'dayPlan',
+    'completeTask',
+    'replanDay',
     'processHistoryCleanup',
     'processFamilyScheduleDirect',
     'processExternalTaskEventDirect',
@@ -675,6 +678,230 @@ async function runTests() {
   assert.strictEqual(txRes.count, 5);
   assert.strictEqual(txStore['doc-1'].count, 5);
   console.log('✔ JsFirestoreDatabase.runTransaction executes and preserves Dart return values cleanly');
+
+  // 16. Verify JsHttpRequest.query + JsHttpResponse.json across dayPlan, completeTask, and replanDay (apply: true)
+  const memDocs = {
+    'users/u-alice': { timeZoneOffsetMinutes: 0 },
+    'users/u-alice/settings/agile': {
+      hoursAvailable: 8.0,
+      planningBufferRatio: 0.0,
+      timeBlocks: [
+        {
+          id: 'sleep',
+          label: 'Sleep',
+          category: 'sleep',
+          protection: 'hard',
+          startMinute: 1320,
+          endMinute: 420,
+          enabled: true,
+        },
+        {
+          id: 'work',
+          label: 'Work',
+          category: 'work',
+          protection: 'hard',
+          startMinute: 540,
+          endMinute: 1020,
+          enabled: true,
+        },
+        {
+          id: 'fun',
+          label: 'Fun & Recharge',
+          category: 'fun',
+          protection: 'soft',
+          startMinute: 1200,
+          endMinute: 1320,
+          enabled: true,
+        },
+      ],
+    },
+    'users/u-alice/tasks/S-1': {
+      id: 'S-1',
+      title: 'Deep Clean Kitchen',
+      description: '',
+      priority: 'medium',
+      estimatedDurationMinutes: 90,
+      overbookPolicy: 'punt',
+      schedules: [
+        {
+          type: 'oneOff',
+          id: 'R-1',
+          date: { year: 2026, month: 12, day: 28 },
+          startRelativeTime: { dayOffset: 0, hour: 8, minute: 0 },
+          dueRelativeTime: { dayOffset: 0, hour: 21, minute: 0 },
+        },
+      ],
+    },
+    'users/u-alice/instances/I-1': {
+      id: 'I-1',
+      scheduleId: 'S-1',
+      ruleId: 'R-1',
+      title: 'Deep Clean Kitchen',
+      description: '',
+      scheduledDate: '2026-12-28',
+      startRelativeTime: { dayOffset: 0, hour: 8, minute: 0 },
+      dueRelativeTime: { dayOffset: 0, hour: 21, minute: 0 },
+      priority: 'medium',
+      status: 'pending',
+      updatedAt: '2026-12-28T09:00:00.000Z',
+    },
+  };
+
+  const makeMemCollection = (prefix) => {
+    const queryObj = (filters = []) => ({
+      doc: (id) => {
+        const path = `${prefix}/${id}`;
+        return {
+          id,
+          _path: path,
+          collection: (sub) => makeMemCollection(`${path}/${sub}`),
+          get: async () => ({
+            id,
+            exists: Object.prototype.hasOwnProperty.call(memDocs, path),
+            data: () => memDocs[path] ? { ...memDocs[path] } : null,
+            ref: { id, _path: path },
+          }),
+          set: async (data) => {
+            memDocs[path] = { ...data };
+          },
+        };
+      },
+      where: (field, op, value) => queryObj([...filters, { field, op, value }]),
+      limit: () => queryObj(filters),
+      get: async () => {
+        const docs = [];
+        for (const [k, v] of Object.entries(memDocs)) {
+          if (!k.startsWith(`${prefix}/`)) continue;
+          const rest = k.slice(prefix.length + 1);
+          if (rest.includes('/')) continue;
+          const matches = filters.every((f) => f.op === '==' ? v[f.field] === f.value : true);
+          if (!matches) continue;
+          docs.push({
+            id: rest,
+            exists: true,
+            data: () => ({ ...v }),
+            ref: { id: rest, _path: k },
+          });
+        }
+        return { empty: docs.length === 0, size: docs.length, docs };
+      },
+    });
+    return queryObj();
+  };
+
+  const mockMemDb = {
+    collection: (name) => makeMemCollection(name),
+    runTransaction: async (fn) => {
+      const pendingWrites = [];
+      const tx = {
+        get: async (ref) => ({
+          id: ref.id,
+          exists: Object.prototype.hasOwnProperty.call(memDocs, ref._path),
+          data: () => memDocs[ref._path] ? { ...memDocs[ref._path] } : null,
+          ref,
+        }),
+        set: (ref, data) => {
+          pendingWrites.push(() => {
+            memDocs[ref._path] = { ...data };
+          });
+        },
+      };
+      const out = await fn(tx);
+      pendingWrites.forEach((w) => w());
+      return out;
+    },
+  };
+
+  const mockAuth = {
+    verifyIdToken: async (token) => ({ uid: token }),
+  };
+
+  const makeMockRes = () => {
+    const capture = { statusCode: 200, body: null };
+    const res = {
+      status: (code) => {
+        capture.statusCode = code;
+        return res;
+      },
+      json: (data) => {
+        capture.body = data;
+      },
+      send: (data) => {
+        capture.body = data;
+      },
+    };
+    return { capture, res };
+  };
+
+  // 16a. GET /dayPlan with req.query parameters
+  const dayPlanRes = makeMockRes();
+  await funcs.invokeDayPlanHttpDirect(
+    'dayPlan',
+    mockMemDb,
+    mockAuth,
+    {
+      method: 'GET',
+      headers: { authorization: 'Bearer u-alice' },
+      query: { tzOffsetMinutes: '0', date: '2026-12-28', nowMinuteOfDay: '600' },
+      body: null,
+    },
+    dayPlanRes.res,
+    '2026-12-28T10:00:00.000Z'
+  );
+  assert.strictEqual(dayPlanRes.capture.statusCode, 200);
+  assert.strictEqual(dayPlanRes.capture.body.success, true);
+  assert.strictEqual(dayPlanRes.capture.body.snapshot.day, '2026-12-28');
+  assert.strictEqual(dayPlanRes.capture.body.snapshot.activeBlockLabel, 'Work');
+  assert.strictEqual(dayPlanRes.capture.body.snapshot.upNext.length, 1);
+
+  // 16b. POST /replanDay with apply: true -> verifies previousSnapshots JSON-encodes DateTime cleanly!
+  const replanRes = makeMockRes();
+  await funcs.invokeDayPlanHttpDirect(
+    'replanDay',
+    mockMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer u-alice' },
+      query: {},
+      body: { delayMinutes: 0, apply: true, tzOffsetMinutes: 0 },
+    },
+    replanRes.res,
+    '2026-12-28T19:30:00.000Z'
+  );
+  assert.strictEqual(
+    replanRes.capture.statusCode,
+    200,
+    `Expected replanDay apply=true HTTP 200, got ${replanRes.capture.statusCode}: ${JSON.stringify(replanRes.capture.body)}`
+  );
+  assert.strictEqual(replanRes.capture.body.applied, true);
+  assert.strictEqual(replanRes.capture.body.appliedCount, 1);
+  assert(Array.isArray(replanRes.capture.body.previousSnapshots), 'previousSnapshots must be a JS Array');
+  assert.strictEqual(replanRes.capture.body.previousSnapshots.length, 1);
+  assert.strictEqual(
+    typeof replanRes.capture.body.previousSnapshots[0].updatedAt,
+    'string',
+    'previousSnapshots.updatedAt must serialize as an ISO-8601 string'
+  );
+
+  // 16c. POST /completeTask
+  const completeRes = makeMockRes();
+  await funcs.invokeDayPlanHttpDirect(
+    'completeTask',
+    mockMemDb,
+    mockAuth,
+    {
+      method: 'POST',
+      headers: { authorization: 'Bearer u-alice' },
+      query: {},
+      body: { instanceId: 'I-1', tzOffsetMinutes: 0 },
+    },
+    completeRes.res,
+    '2026-12-28T19:35:00.000Z'
+  );
+  assert.strictEqual(completeRes.capture.statusCode, 200);
+  assert.strictEqual(completeRes.capture.body.status, 'completed');
+  console.log('✔ dayPlan (with req.query), replanDay (apply=true JSON-safe previousSnapshots), and completeTask verified in compiled JS bundle');
 
   console.log('\nAll Node.js Bundle Interop Integration Tests passed successfully!');
 }

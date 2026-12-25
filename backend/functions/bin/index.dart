@@ -4,6 +4,7 @@ import 'dart:js' as js;
 import 'package:functions/src/handlers/account_deletion.dart';
 import 'package:functions/src/handlers/auth_helpers.dart';
 import 'package:functions/src/handlers/cleanup_history.dart';
+import 'package:functions/src/handlers/day_plan_api.dart';
 import 'package:functions/src/handlers/family_scheduler.dart';
 import 'package:functions/src/handlers/partner_help.dart';
 import 'package:functions/src/handlers/status.dart';
@@ -124,6 +125,33 @@ void main() {
     },
   );
   exportFunction('respondPartnerHelp', respondPartnerHelpFn);
+
+  // 6d. dayPlan HTTP endpoint (Wear OS Tile + MCP server foundation)
+  final dayPlanFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleGetDayPlan(req, res);
+    },
+  );
+  exportFunction('dayPlan', dayPlanFn);
+
+  // 6e. completeTask HTTP endpoint (Wear OS Tile + MCP server foundation)
+  final completeTaskFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleCompleteTask(req, res);
+    },
+  );
+  exportFunction('completeTask', completeTaskFn);
+
+  // 6f. replanDay HTTP endpoint (confirm-first mid-day replanning)
+  final replanDayFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleReplanDay(req, res);
+    },
+  );
+  exportFunction('replanDay', replanDayFn);
 
   // 7. export processHistoryCleanup for testing & direct invocation parity
   exportFunction(
@@ -327,6 +355,63 @@ void main() {
             return next;
           });
           return {'count': updatedCount};
+        })(),
+      );
+    }),
+  );
+
+  // 14. export invokeDayPlanHttpDirect for JS bundle interop testing of
+  // JsHttpRequest.query and JsHttpResponse.json on dayPlan, completeTask, replanDay
+  exportFunction(
+    'invokeDayPlanHttpDirect',
+    js.allowInterop(([
+      String? endpoint,
+      dynamic jsDb,
+      dynamic jsAuth,
+      dynamic rawReq,
+      dynamic rawRes,
+      dynamic now,
+    ]) {
+      return futureToJsPromise(
+        (() async {
+          final db = getFirebaseAdminDb(jsDb);
+          final auth = getFirebaseAdminAuth(jsAuth);
+          final httpReq = wrapRawHttpRequest(rawReq);
+          final httpRes = wrapRawHttpResponse(rawRes);
+          final nowDate = parseFlexibleTimestamp(now);
+
+          switch (endpoint) {
+            case 'dayPlan':
+              await handleGetDayPlan(
+                httpReq,
+                httpRes,
+                db: db,
+                auth: auth,
+                now: nowDate,
+              );
+              break;
+            case 'completeTask':
+              await handleCompleteTask(
+                httpReq,
+                httpRes,
+                db: db,
+                auth: auth,
+                now: nowDate,
+              );
+              break;
+            case 'replanDay':
+              await handleReplanDay(
+                httpReq,
+                httpRes,
+                db: db,
+                auth: auth,
+                now: nowDate,
+              );
+              break;
+            default:
+              throw ArgumentError('Unknown day plan endpoint: $endpoint');
+          }
+          return true;
         })(),
       );
     }),

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 abstract class HttpRequest {
   String get method;
   Map<String, dynamic> get headers;
+  Map<String, dynamic> get query;
   dynamic get body;
 }
 
@@ -16,9 +19,16 @@ class TestHttpRequest implements HttpRequest {
   @override
   final Map<String, dynamic> headers;
   @override
+  final Map<String, dynamic> query;
+  @override
   final dynamic body;
 
-  TestHttpRequest({this.method = 'GET', this.headers = const {}, this.body});
+  TestHttpRequest({
+    this.method = 'GET',
+    this.headers = const {},
+    this.query = const {},
+    this.body,
+  });
 }
 
 class TestHttpResponse implements HttpResponse {
@@ -34,7 +44,8 @@ class TestHttpResponse implements HttpResponse {
 
   @override
   void json(dynamic data) {
-    responseData = data;
+    // Match JsHttpResponse.json() by verifying the payload is strictly JSON-encodable.
+    responseData = jsonDecode(jsonEncode(data));
   }
 
   @override
@@ -58,3 +69,15 @@ dynamic onSchedule(
 }
 
 dynamic futureToJsPromise(Future<dynamic> future) => future;
+
+HttpRequest wrapRawHttpRequest(dynamic rawReq) {
+  throw UnsupportedError(
+    'wrapRawHttpRequest is only available when compiled to JS.',
+  );
+}
+
+HttpResponse wrapRawHttpResponse(dynamic rawRes) {
+  throw UnsupportedError(
+    'wrapRawHttpResponse is only available when compiled to JS.',
+  );
+}
