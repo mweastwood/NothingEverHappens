@@ -222,8 +222,21 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Generate Android local.properties
-        run: flutter pub get
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      - name: Install Flutter dependencies and generate Android local.properties
+        run: |
+          flutter pub get
+          cat <<EOF > android/local.properties
+          flutter.sdk=$FLUTTER_ROOT
+          sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          flutter.buildMode=release
+          flutter.versionName=$VERSION_NAME
+          flutter.versionCode=$WEAR_VERSION_CODE
+          EOF
 
       - name: Decode Android Keystore
         run: |
@@ -231,7 +244,7 @@ jobs:
 
       - name: Build Wear OS AppBundle
         working-directory: ./app/android
-        run: ./gradlew :wear:bundleProdRelease -PwearVersionCode=$WEAR_VERSION_CODE -PwearVersionName=$VERSION_NAME
+        run: gradle :wear:bundleProdRelease -PwearVersionCode=$WEAR_VERSION_CODE -PwearVersionName=$VERSION_NAME
         env:
           ANDROID_KEYSTORE_PATH: "${{ github.workspace }}/app/android/app/release.keystore"
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
