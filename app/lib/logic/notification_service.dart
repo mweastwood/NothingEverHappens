@@ -22,6 +22,7 @@ import 'hive_local_data_source.dart';
 import 'notification_action_bridge.dart';
 import 'notification_action_handler.dart';
 import 'notification_helper.dart';
+import 'partner_help_client.dart';
 import 'task_repository.dart';
 
 final Provider<NotificationService>
@@ -54,9 +55,13 @@ notificationServiceProvider = Provider<NotificationService>((ref) {
   ) async {
     TaskRepository? repo;
     String? userId;
+    PartnerHelpClient? partnerHelpClient;
     try {
       repo = ref.read(taskRepositoryProvider);
       userId = ref.read(authStateProvider).value?.uid;
+    } catch (_) {}
+    try {
+      partnerHelpClient = ref.read(partnerHelpClientProvider);
     } catch (_) {}
 
     return NotificationActionProcessor.handleAction(
@@ -64,6 +69,7 @@ notificationServiceProvider = Provider<NotificationService>((ref) {
       payloadJson: payload,
       repository: repo,
       notificationService: service,
+      partnerHelpClient: partnerHelpClient,
       scheduleLookup: lookupSchedule,
       userId: userId,
       onOpenRunningBehind: (trigger) {
@@ -119,6 +125,20 @@ abstract class NotificationService {
     CivilDay? scheduledDate,
     Duration delay = const Duration(minutes: 15),
   });
+  Future<void> showPartnerHelpRequestNotification({
+    required String requestId,
+    required String familyId,
+    required String title,
+    required String body,
+    String? taskTitle,
+    String? requestedByName,
+    String? note,
+  });
+  Future<void> showPartnerHelpStatusNotification({
+    required String requestId,
+    required String title,
+    required String body,
+  });
   Future<NotificationResponse?> getLaunchNotificationResponse();
   Future<void> dispose();
 }
@@ -128,6 +148,8 @@ abstract class NotificationService {
 class PlatformNotificationService implements NotificationService {
   static const String notificationIdsBoxName = 'notificationIdsBox';
   static const String taskReminderCategoryId = 'task_reminders_category';
+  static const String partnerHelpChannelId = 'partner_help_channel';
+  static const String partnerHelpCategoryId = 'partner_help_category';
   static final int _currentRunId = DateTime.now().millisecondsSinceEpoch;
   final int _runId = _currentRunId;
   bool _isDisposed = false;
@@ -146,6 +168,7 @@ class PlatformNotificationService implements NotificationService {
   final void Function(NotificationResponse response)? _onNotificationResponse;
   final bool _registerBackgroundCallback;
   final bool _requestPermissions;
+  final bool _useHiveTracking;
   final DidReceiveBackgroundNotificationResponseCallback?
   _backgroundNotificationCallback;
   final Map<String, List<int>> _scheduledNotificationIds = {};
@@ -160,6 +183,7 @@ class PlatformNotificationService implements NotificationService {
     void Function(NotificationResponse response)? onNotificationResponse,
     bool registerBackgroundCallback = true,
     bool? requestPermissions,
+    bool useHiveTracking = true,
     DidReceiveBackgroundNotificationResponseCallback?
     backgroundNotificationCallback,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
@@ -171,8 +195,11 @@ class PlatformNotificationService implements NotificationService {
        _onNotificationResponse = onNotificationResponse,
        _registerBackgroundCallback = registerBackgroundCallback,
        _requestPermissions = requestPermissions ?? registerBackgroundCallback,
+       _useHiveTracking = useHiveTracking,
        _backgroundNotificationCallback = backgroundNotificationCallback {
-    _loadTrackedNotificationIds();
+    if (_useHiveTracking) {
+      _loadTrackedNotificationIds();
+    }
     _initFuture = _initialize();
   }
 
@@ -184,6 +211,7 @@ class PlatformNotificationService implements NotificationService {
   Map<String, List<Timer>> get webTimers => Map.unmodifiable(_webTimers);
 
   Box<dynamic>? _resolveNotificationIdsBox() {
+    if (!_useHiveTracking) return null;
     final current = _notificationIdsBox;
     if (current != null && current.isOpen) {
       return current;
@@ -254,7 +282,8 @@ class PlatformNotificationService implements NotificationService {
     }
 
     try {
-      if (_notificationIdsBox == null || !_notificationIdsBox!.isOpen) {
+      if (_useHiveTracking &&
+          (_notificationIdsBox == null || !_notificationIdsBox!.isOpen)) {
         try {
           if (_isDisposed || _runId != _currentRunId) return;
           if (Hive.isBoxOpen(notificationIdsBoxName)) {
@@ -314,6 +343,19 @@ class PlatformNotificationService implements NotificationService {
                   ),
                 ],
               ),
+              DarwinNotificationCategory(
+                partnerHelpCategoryId,
+                actions: <DarwinNotificationAction>[
+                  DarwinNotificationAction.plain(
+                    NotificationActionIds.helpAccept,
+                    l10n.notificationActionHelpAccept,
+                  ),
+                  DarwinNotificationAction.plain(
+                    NotificationActionIds.helpDecline,
+                    l10n.notificationActionHelpDecline,
+                  ),
+                ],
+              ),
             ],
           );
 
@@ -341,13 +383,32 @@ class PlatformNotificationService implements NotificationService {
       if (_isDisposed || _runId != _currentRunId) return;
       _isInitialized = initialized ?? true;
 
-      if (Platform.isAndroid && _requestPermissions) {
+      if (Platform.isAndroid) {
         final androidPlugin = _plugin
             .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin
             >();
-        await androidPlugin?.requestNotificationsPermission();
-        await androidPlugin?.requestExactAlarmsPermission();
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            'task_reminders_channel',
+            'TaskSchedule Reminders',
+            description: 'Notifications for task occurrences and schedules',
+            importance: Importance.max,
+          ),
+        );
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            partnerHelpChannelId,
+            'Partner Help Requests',
+            description:
+                'Actionable notifications and updates for partner help requests',
+            importance: Importance.max,
+          ),
+        );
+        if (_requestPermissions) {
+          await androidPlugin?.requestNotificationsPermission();
+          await androidPlugin?.requestExactAlarmsPermission();
+        }
       }
     } catch (e) {
       debugPrint('Failed to initialize platform notifications: $e');
@@ -398,6 +459,55 @@ class PlatformNotificationService implements NotificationService {
       macOS: const DarwinNotificationDetails(
         categoryIdentifier: taskReminderCategoryId,
       ),
+    );
+  }
+
+  static NotificationDetails _buildPartnerHelpRequestDetails() {
+    final l10n = _resolveLocalizations();
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        partnerHelpChannelId,
+        'Partner Help Requests',
+        channelDescription:
+            'Actionable notifications when a family member asks for help with a task',
+        importance: Importance.max,
+        priority: Priority.high,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            NotificationActionIds.helpAccept,
+            l10n.notificationActionHelpAccept,
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+          AndroidNotificationAction(
+            NotificationActionIds.helpDecline,
+            l10n.notificationActionHelpDecline,
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+        ],
+      ),
+      iOS: const DarwinNotificationDetails(
+        categoryIdentifier: partnerHelpCategoryId,
+      ),
+      macOS: const DarwinNotificationDetails(
+        categoryIdentifier: partnerHelpCategoryId,
+      ),
+    );
+  }
+
+  static NotificationDetails _buildPartnerHelpStatusDetails() {
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        partnerHelpChannelId,
+        'Partner Help Requests',
+        channelDescription:
+            'Updates when a family member responds to a help request',
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+      iOS: DarwinNotificationDetails(),
+      macOS: DarwinNotificationDetails(),
     );
   }
 
@@ -619,6 +729,75 @@ class PlatformNotificationService implements NotificationService {
           debugPrint('Failed to persist snooze notification ID to Hive: $e');
         }
       }
+    }
+  }
+
+  @override
+  Future<void> showPartnerHelpRequestNotification({
+    required String requestId,
+    required String familyId,
+    required String title,
+    required String body,
+    String? taskTitle,
+    String? requestedByName,
+    String? note,
+  }) async {
+    await _initFuture;
+    if (_isDisposed || _runId != _currentRunId || !_isInitialized) return;
+
+    if (_isWeb) {
+      showWebNotification(title, body);
+      _onWebNotification?.call(title, body);
+      return;
+    }
+
+    final notifId = (requestId.hashCode ^ 0x3C3C3C3C) & 0x7FFFFFFF;
+    final payload = PartnerHelpNotificationPayload(
+      requestId: requestId,
+      familyId: familyId,
+      taskTitle: taskTitle,
+      requestedByName: requestedByName,
+      note: note,
+    ).toJsonString();
+
+    try {
+      await _plugin.show(
+        id: notifId,
+        title: title,
+        body: body,
+        notificationDetails: _buildPartnerHelpRequestDetails(),
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint('Failed to show partner help request notification: $e');
+    }
+  }
+
+  @override
+  Future<void> showPartnerHelpStatusNotification({
+    required String requestId,
+    required String title,
+    required String body,
+  }) async {
+    await _initFuture;
+    if (_isDisposed || _runId != _currentRunId || !_isInitialized) return;
+
+    if (_isWeb) {
+      showWebNotification(title, body);
+      _onWebNotification?.call(title, body);
+      return;
+    }
+
+    final notifId = (requestId.hashCode ^ 0x6D6D6D6D) & 0x7FFFFFFF;
+    try {
+      await _plugin.show(
+        id: notifId,
+        title: title,
+        body: body,
+        notificationDetails: _buildPartnerHelpStatusDetails(),
+      );
+    } catch (e) {
+      debugPrint('Failed to show partner help status notification: $e');
     }
   }
 
@@ -911,6 +1090,20 @@ class LoggingNotificationService implements NotificationService {
     ({String scheduleId, String? instanceId, String title, Duration delay})
   >
   _snoozed = [];
+  final List<
+    ({
+      String requestId,
+      String familyId,
+      String title,
+      String body,
+      String? taskTitle,
+      String? requestedByName,
+      String? note,
+    })
+  >
+  _partnerHelpRequests = [];
+  final List<({String requestId, String title, String body})>
+  _partnerHelpStatuses = [];
   NotificationResponse? launchNotificationResponse;
 
   /// Exposes a read-only view of currently scheduled tasks.
@@ -920,6 +1113,24 @@ class LoggingNotificationService implements NotificationService {
   /// Exposes a read-only view of snoozed notifications recorded in memory.
   List<({String scheduleId, String? instanceId, String title, Duration delay})>
   get snoozedNotifications => List.unmodifiable(_snoozed);
+
+  /// Exposes a read-only view of shown partner-help request notifications.
+  List<
+    ({
+      String requestId,
+      String familyId,
+      String title,
+      String body,
+      String? taskTitle,
+      String? requestedByName,
+      String? note,
+    })
+  >
+  get shownPartnerHelpRequests => List.unmodifiable(_partnerHelpRequests);
+
+  /// Exposes a read-only view of shown partner-help status notifications.
+  List<({String requestId, String title, String body})>
+  get shownPartnerHelpStatuses => List.unmodifiable(_partnerHelpStatuses);
 
   @override
   Future<void> scheduleNotifications(TaskSchedule task) async {
@@ -963,6 +1174,40 @@ class LoggingNotificationService implements NotificationService {
   }
 
   @override
+  Future<void> showPartnerHelpRequestNotification({
+    required String requestId,
+    required String familyId,
+    required String title,
+    required String body,
+    String? taskTitle,
+    String? requestedByName,
+    String? note,
+  }) async {
+    _partnerHelpRequests.add((
+      requestId: requestId,
+      familyId: familyId,
+      title: title,
+      body: body,
+      taskTitle: taskTitle,
+      requestedByName: requestedByName,
+      note: note,
+    ));
+    debugPrint(
+      'Partner help request notification ($requestId): $title - $body',
+    );
+  }
+
+  @override
+  Future<void> showPartnerHelpStatusNotification({
+    required String requestId,
+    required String title,
+    required String body,
+  }) async {
+    _partnerHelpStatuses.add((requestId: requestId, title: title, body: body));
+    debugPrint('Partner help status notification ($requestId): $title - $body');
+  }
+
+  @override
   Future<NotificationResponse?> getLaunchNotificationResponse() async {
     final response = launchNotificationResponse;
     launchNotificationResponse = null;
@@ -985,6 +1230,8 @@ class LoggingNotificationService implements NotificationService {
   void clear() {
     _scheduledTasks.clear();
     _snoozed.clear();
+    _partnerHelpRequests.clear();
+    _partnerHelpStatuses.clear();
   }
 
   @override

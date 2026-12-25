@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
@@ -10,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../firebase_options_dev.dart' as dev;
 import '../firebase_options_prod.dart' as prod;
+import '../l10n/app_localizations.dart';
+import '../l10n/app_localizations_en.dart';
 import '../main.dart' show AppConfig, AppEnvironment;
 import 'app_clock.dart';
 import 'civil_day.dart';
@@ -18,6 +21,7 @@ import 'hive_isolate_coordinator.dart';
 import 'hive_local_data_source.dart';
 import 'notification_action_bridge.dart';
 import 'notification_service.dart';
+import 'partner_help_client.dart';
 import 'task_instance.dart';
 import 'task_repository.dart';
 import 'task_schedule.dart';
@@ -25,11 +29,13 @@ import 'task_sync_service.dart';
 import 'unified_task_repository.dart';
 
 /// Stable action identifiers attached to Android (and bridged Wear OS) task
-/// reminder notifications.
+/// reminder and partner-help notifications.
 abstract final class NotificationActionIds {
   static const String done = 'action_done';
   static const String snooze15m = 'action_snooze_15m';
   static const String runningBehind = 'action_running_behind';
+  static const String helpAccept = 'action_help_accept';
+  static const String helpDecline = 'action_help_decline';
 }
 
 /// Request payload emitted when the user taps the "Running Behind" notification
@@ -125,6 +131,64 @@ class NotificationActionPayload {
   }
 }
 
+/// Structured JSON payload attached to partner-help push notifications so
+/// "Accept" and "Can't today" actions (on phone or Wear OS) can call
+/// `respondPartnerHelp` directly.
+class PartnerHelpNotificationPayload {
+  final String requestId;
+  final String familyId;
+  final String? taskTitle;
+  final String? requestedByName;
+  final String? note;
+
+  const PartnerHelpNotificationPayload({
+    required this.requestId,
+    required this.familyId,
+    this.taskTitle,
+    this.requestedByName,
+    this.note,
+  });
+
+  String toJsonString() {
+    return jsonEncode(<String, dynamic>{
+      'type': 'partner_help_request',
+      'requestId': requestId,
+      'familyId': familyId,
+      if (taskTitle != null && taskTitle!.isNotEmpty) 'taskTitle': taskTitle,
+      if (requestedByName != null && requestedByName!.isNotEmpty)
+        'requestedByName': requestedByName,
+      if (note != null && note!.isNotEmpty) 'note': note,
+    });
+  }
+
+  static PartnerHelpNotificationPayload? tryParse(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final requestId = (decoded['requestId'] as String?)?.trim() ?? '';
+      final familyId = (decoded['familyId'] as String?)?.trim() ?? '';
+      if (requestId.isEmpty || familyId.isEmpty) return null;
+      final taskTitle = (decoded['taskTitle'] as String?)?.trim();
+      final requestedByName = (decoded['requestedByName'] as String?)?.trim();
+      final note = (decoded['note'] as String?)?.trim();
+      return PartnerHelpNotificationPayload(
+        requestId: requestId,
+        familyId: familyId,
+        taskTitle: (taskTitle != null && taskTitle.isNotEmpty)
+            ? taskTitle
+            : null,
+        requestedByName: (requestedByName != null && requestedByName.isNotEmpty)
+            ? requestedByName
+            : null,
+        note: (note != null && note.isNotEmpty) ? note : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 /// Pure, testable processor for actionable notification taps (foreground,
 /// forwarded background, or cold-background).
 abstract final class NotificationActionProcessor {
@@ -143,6 +207,7 @@ abstract final class NotificationActionProcessor {
     required String? payloadJson,
     TaskRepository? repository,
     NotificationService? notificationService,
+    PartnerHelpClient? partnerHelpClient,
     TaskSchedule? Function(String scheduleId)? scheduleLookup,
     String? userId,
     DateTime? now,
@@ -150,6 +215,27 @@ abstract final class NotificationActionProcessor {
   }) async {
     if (actionId == null || actionId.isEmpty) return false;
     final effectiveNow = now ?? AppClock.now;
+
+    if (actionId == NotificationActionIds.helpAccept ||
+        actionId == NotificationActionIds.helpDecline) {
+      final helpPayload = PartnerHelpNotificationPayload.tryParse(payloadJson);
+      if (helpPayload == null || partnerHelpClient == null) return false;
+      final response = await partnerHelpClient.respondPartnerHelp(
+        familyId: helpPayload.familyId,
+        requestId: helpPayload.requestId,
+        action: actionId == NotificationActionIds.helpAccept
+            ? 'accept'
+            : 'decline',
+      );
+      if (!response.success && notificationService != null) {
+        await showPartnerHelpFailureNotification(
+          notificationService: notificationService,
+          requestId: helpPayload.requestId,
+        );
+      }
+      return response.success;
+    }
+
     final payload = NotificationActionPayload.tryParse(payloadJson);
 
     switch (actionId) {
@@ -337,6 +423,18 @@ Future<void> onDidReceiveBackgroundNotificationResponse(
   );
   if (forwarded) return;
 
+  final isPartnerHelpAction =
+      actionId == NotificationActionIds.helpAccept ||
+      actionId == NotificationActionIds.helpDecline;
+
+  if (isPartnerHelpAction) {
+    await _handleBackgroundPartnerHelpAction(
+      actionId: actionId,
+      payloadJson: response.payload,
+    );
+    return;
+  }
+
   // 2. Never open Hive in a background isolate if a foreground UI isolate is
   // currently active (even if its notification bridge is not registered yet).
   if (await HiveIsolateCoordinator.isForegroundIsolateActive()) {
@@ -444,5 +542,113 @@ Future<void> onDidReceiveBackgroundNotificationResponse(
   } finally {
     await hiveDataSource.dispose(closeBoxes: true);
     HiveIsolateCoordinator.clearBackgroundWorkerBusy();
+  }
+}
+
+/// Posts a localized status notification instructing the user to open the app
+/// when a silent partner-help action ("Accept" / "Can't today") fails.
+Future<void> showPartnerHelpFailureNotification({
+  required NotificationService notificationService,
+  String? requestId,
+}) async {
+  AppLocalizations l10n;
+  try {
+    l10n = lookupAppLocalizations(PlatformDispatcher.instance.locale);
+  } catch (_) {
+    l10n = AppLocalizationsEn();
+  }
+  await notificationService.showPartnerHelpStatusNotification(
+    requestId: (requestId != null && requestId.isNotEmpty)
+        ? '${requestId}_err'
+        : 'partner_help_err_${AppClock.now.millisecondsSinceEpoch}',
+    title: l10n.partnerHelpActionFailedTitle,
+    body: l10n.partnerHelpActionFailedBody,
+  );
+}
+
+Future<void> _handleBackgroundPartnerHelpAction({
+  required String actionId,
+  required String? payloadJson,
+}) async {
+  final parsedPayload = PartnerHelpNotificationPayload.tryParse(payloadJson);
+  var handled = false;
+  try {
+    if (Firebase.apps.isEmpty) {
+      // Try native flavor config first (google-services.json / GoogleService-Info.plist)
+      // so partner-help responses work without ever touching Hive or blocking on
+      // foreground startup.
+      try {
+        await Firebase.initializeApp();
+      } catch (_) {
+        // Fallback: briefly read saved AppEnvironment from Hive only when no
+        // foreground isolate holds Hive open.
+        if (!await HiveIsolateCoordinator.isForegroundIsolateActive()) {
+          final acquired =
+              await HiveIsolateCoordinator.tryAcquireBackgroundWorkerBusy();
+          if (acquired) {
+            final hiveDataSource = HiveLocalDataSource();
+            var isProd = false;
+            try {
+              await hiveDataSource.init();
+              isProd =
+                  hiveDataSource.getAppEnvironment() ==
+                  AppEnvironment.prod.name;
+            } finally {
+              await hiveDataSource.dispose(closeBoxes: true);
+              HiveIsolateCoordinator.clearBackgroundWorkerBusy();
+            }
+            AppConfig.environment = isProd
+                ? AppEnvironment.prod
+                : AppEnvironment.dev;
+            if (Firebase.apps.isEmpty) {
+              await Firebase.initializeApp(
+                options: isProd
+                    ? prod.DefaultFirebaseOptions.currentPlatform
+                    : dev.DefaultFirebaseOptions.currentPlatform,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    if (Firebase.apps.isNotEmpty) {
+      final currentUser = fb_auth.FirebaseAuth.instance.currentUser;
+      if (currentUser != null) {
+        final helpClient = PartnerHelpClient(
+          auth: fb_auth.FirebaseAuth.instance,
+        );
+        try {
+          handled = await NotificationActionProcessor.handleAction(
+            actionId: actionId,
+            payloadJson: payloadJson,
+            partnerHelpClient: helpClient,
+            userId: currentUser.uid,
+          );
+        } finally {
+          helpClient.dispose();
+        }
+      }
+    }
+  } catch (e) {
+    debugPrint('Background partner help action error: $e');
+  }
+
+  if (!handled) {
+    final fallbackNotif = PlatformNotificationService(
+      registerBackgroundCallback: false,
+      requestPermissions: false,
+      useHiveTracking: false,
+    );
+    try {
+      await showPartnerHelpFailureNotification(
+        notificationService: fallbackNotif,
+        requestId: parsedPayload?.requestId,
+      );
+    } catch (e) {
+      debugPrint('Failed to show partner help fallback notification: $e');
+    } finally {
+      await fallbackNotif.dispose();
+    }
   }
 }

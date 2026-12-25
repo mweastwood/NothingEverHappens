@@ -13,6 +13,12 @@ AuthService getFirebaseAdminAuth() {
   );
 }
 
+MessagingService getFirebaseAdminMessaging([dynamic jsMessaging]) {
+  throw UnsupportedError(
+    'Firebase Admin JS is only available when compiled to JS.',
+  );
+}
+
 void initializeFirebaseAdmin() {
   // No-op on VM stub
 }

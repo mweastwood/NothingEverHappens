@@ -2367,4 +2367,129 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notificationSnoozedBody => 'Snoozed reminder for your task';
+
+  @override
+  String get notificationActionHelpAccept => 'Accept';
+
+  @override
+  String get notificationActionHelpDecline => 'Can\'t today';
+
+  @override
+  String get askPartnerButton => 'Ask Partner';
+
+  @override
+  String get askPartnerForHelpTitle => 'Ask Partner for Help';
+
+  @override
+  String get askPartnerForHelpSubtitle =>
+      'Send a quick handoff request — nothing moves until they accept.';
+
+  @override
+  String get askPartnerSelectMemberLabel => 'Who can help?';
+
+  @override
+  String get askPartnerReasonLabel => 'Why do you need a hand?';
+
+  @override
+  String get askPartnerReasonRunningBehind => 'Running behind';
+
+  @override
+  String get askPartnerReasonOverbooked => 'Overbooked';
+
+  @override
+  String get askPartnerReasonLowEnergy => 'Low energy';
+
+  @override
+  String get askPartnerReasonCustom => 'Other';
+
+  @override
+  String get askPartnerNoteLabel => 'Optional note';
+
+  @override
+  String get askPartnerNoteHint => 'e.g. Stuck in traffic ~30 min';
+
+  @override
+  String get askPartnerSendButton => 'Send Help Request';
+
+  @override
+  String askPartnerSentSnackbar(String partnerName) {
+    return 'Help request sent to $partnerName';
+  }
+
+  @override
+  String askPartnerAlreadyPendingSnackbar(String partnerName) {
+    return 'A help request to $partnerName is already pending';
+  }
+
+  @override
+  String get askPartnerNoMembersAvailable =>
+      'Invite a family member first to ask for help with tasks.';
+
+  @override
+  String partnerAvailabilityFreeNow(String duration) {
+    return 'Free now · ~$duration open today';
+  }
+
+  @override
+  String partnerAvailabilityFreeAfter(String duration, String time) {
+    return '~$duration free after $time';
+  }
+
+  @override
+  String partnerAvailabilityInBlockFreeAfter(
+    String blockLabel,
+    String duration,
+    String time,
+  ) {
+    return 'In $blockLabel · ~$duration free after $time';
+  }
+
+  @override
+  String get partnerAvailabilityBusyToday => 'No open time left today';
+
+  @override
+  String partnerAvailabilityCapacityHint(String duration) {
+    return '~$duration capacity today';
+  }
+
+  @override
+  String incomingHelpBannerTitle(String requesterName) {
+    return '$requesterName asked for help';
+  }
+
+  @override
+  String get incomingHelpAcceptButton => 'Accept';
+
+  @override
+  String get incomingHelpDeclineButton => 'Can\'t today';
+
+  @override
+  String incomingHelpAcceptedSnackbar(String taskTitle) {
+    return 'Accepted \"$taskTitle\"';
+  }
+
+  @override
+  String incomingHelpDeclinedSnackbar(String taskTitle) {
+    return 'Declined \"$taskTitle\"';
+  }
+
+  @override
+  String partnerAvailabilityOpenOnDay(String duration) {
+    return '~$duration open';
+  }
+
+  @override
+  String get partnerAvailabilityNoOpenTimeOnDay => 'No open time available';
+
+  @override
+  String partnerAvailabilityCapacityOnDay(String duration) {
+    return '~$duration capacity';
+  }
+
+  @override
+  String get partnerHelpActionFailedTitle => 'Couldn\'t send response';
+
+  @override
+  String get partnerHelpActionFailedBody =>
+      'Open the app to respond to this help request.';
 }

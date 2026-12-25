@@ -10,8 +10,10 @@ js.JsObject? _adminInstance;
 js.JsObject? _appModuleInstance;
 js.JsObject? _firestoreModuleInstance;
 js.JsObject? _authModuleInstance;
+js.JsObject? _messagingModuleInstance;
 dynamic _dbInstance;
 dynamic _authInstance;
+dynamic _messagingInstance;
 
 js.JsObject _requireModule(String moduleName) {
   final require = js.context['require'];
@@ -66,6 +68,22 @@ js.JsObject get _authModule {
   return _authModuleInstance!;
 }
 
+js.JsObject get _messagingModule {
+  if (_messagingModuleInstance == null) {
+    try {
+      _messagingModuleInstance = _requireModule('firebase-admin/messaging');
+    } catch (_) {
+      final messaging = _admin['messaging'];
+      if (messaging is js.JsObject) {
+        _messagingModuleInstance = messaging;
+      } else {
+        _messagingModuleInstance = _admin;
+      }
+    }
+  }
+  return _messagingModuleInstance!;
+}
+
 void initializeFirebaseAdmin() {
   final apps = (_appModule.hasProperty('getApps')
           ? _appModule.callMethod('getApps') as List?
@@ -117,6 +135,25 @@ AuthService getFirebaseAdminAuth() {
     }
   }
   return JsAuthService(_authInstance!);
+}
+
+MessagingService getFirebaseAdminMessaging([dynamic jsMessaging]) {
+  if (jsMessaging != null) {
+    return JsMessagingService(jsMessaging);
+  }
+  initializeFirebaseAdmin();
+  if (_messagingInstance == null) {
+    if (_messagingModule.hasProperty('getMessaging')) {
+      _messagingInstance = _messagingModule.callMethod('getMessaging');
+    } else if (_admin.hasProperty('messaging')) {
+      _messagingInstance = _admin.callMethod('messaging');
+    } else {
+      throw StateError(
+        'Neither getMessaging nor admin.messaging found in firebase-admin',
+      );
+    }
+  }
+  return JsMessagingService(_messagingInstance!);
 }
 
 void _ensureJsBridge() {
@@ -253,6 +290,38 @@ class JsFirestoreDatabase implements FirestoreDatabase {
   }
 
   @override
+  Future<T> runTransaction<T>(
+    Future<T> Function(FirestoreTransaction transaction) updateFunction,
+  ) async {
+    T? result;
+    var hasResult = false;
+    final promiseCtor = js.context['Promise'] as js.JsFunction;
+    final callback = js.allowInterop((dynamic jsTx) {
+      return js.JsObject(promiseCtor, [
+        js.allowInterop((js.JsFunction resolve, js.JsFunction reject) {
+          final tx = JsFirestoreTransaction(jsTx, _adminRef);
+          updateFunction(tx).then(
+            (val) {
+              result = val;
+              hasResult = true;
+              resolve.apply([true]);
+            },
+            onError: (Object error, StackTrace _) {
+              reject.apply([error.toString()]);
+            },
+          );
+        }),
+      ]);
+    });
+    final promise = _callJs(_db, 'runTransaction', [callback]);
+    await _safePromiseToFuture(promise);
+    if (!hasResult) {
+      throw StateError('Firestore transaction completed without a result');
+    }
+    return result as T;
+  }
+
+  @override
   Future<void> recursiveDelete(DocumentReference ref) async {
     final jsRef = (ref as JsDocumentReference).rawJsRef;
     if (js_util.hasProperty(_db, 'recursiveDelete')) {
@@ -261,6 +330,49 @@ class JsFirestoreDatabase implements FirestoreDatabase {
     } else {
       await ref.delete();
     }
+  }
+}
+
+class JsFirestoreTransaction implements FirestoreTransaction {
+  final dynamic _tx;
+  final js.JsObject _adminRef;
+
+  JsFirestoreTransaction(this._tx, this._adminRef);
+
+  @override
+  Future<DocumentSnapshot> get(DocumentReference ref) async {
+    final jsRef = (ref as JsDocumentReference).rawJsRef;
+    final promise = _callJs(_tx, 'get', [jsRef]);
+    final snap = await _safePromiseToFuture(promise);
+    return JsDocumentSnapshot(snap, _adminRef);
+  }
+
+  @override
+  Future<QuerySnapshot> getQuery(Query query) async {
+    final jsQuery = (query as JsQuery).rawQuery;
+    final promise = _callJs(_tx, 'get', [jsQuery]);
+    final snap = await _safePromiseToFuture(promise);
+    return JsQuerySnapshot(snap, _adminRef);
+  }
+
+  @override
+  void set(DocumentReference ref, Map<String, dynamic> data) {
+    final jsRef = (ref as JsDocumentReference).rawJsRef;
+    final converted = _convertMapForJs(data, _adminRef);
+    _callJs(_tx, 'set', [jsRef, converted]);
+  }
+
+  @override
+  void update(DocumentReference ref, Map<String, dynamic> data) {
+    final jsRef = (ref as JsDocumentReference).rawJsRef;
+    final converted = _convertMapForJs(data, _adminRef);
+    _callJs(_tx, 'update', [jsRef, converted]);
+  }
+
+  @override
+  void delete(DocumentReference ref) {
+    final jsRef = (ref as JsDocumentReference).rawJsRef;
+    _callJs(_tx, 'delete', [jsRef]);
   }
 }
 
@@ -477,6 +589,111 @@ class JsAuthService implements AuthService {
       }
       rethrow;
     }
+  }
+}
+
+class JsMessagingService implements MessagingService {
+  static const int _maxTokensPerMulticast = 500;
+  final dynamic _messaging;
+
+  JsMessagingService(this._messaging);
+
+  static const Set<String> _staleTokenErrorCodes = {
+    'messaging/registration-token-not-registered',
+    'messaging/invalid-registration-token',
+  };
+
+  @override
+  Future<FcmMulticastResult> sendEachForMulticast({
+    required List<String> tokens,
+    required String title,
+    required String body,
+    Map<String, String> data = const {},
+    String? androidChannelId,
+    String? apnsCategory,
+  }) async {
+    final cleanedTokens =
+        tokens.map((t) => t.trim()).where((t) => t.isNotEmpty).toSet().toList();
+    if (cleanedTokens.isEmpty) {
+      return const FcmMulticastResult();
+    }
+
+    var totalSuccess = 0;
+    var totalFailure = 0;
+    final invalidTokens = <String>[];
+
+    for (var start = 0;
+        start < cleanedTokens.length;
+        start += _maxTokensPerMulticast) {
+      final end = (start + _maxTokensPerMulticast < cleanedTokens.length)
+          ? start + _maxTokensPerMulticast
+          : cleanedTokens.length;
+      final batchTokens = cleanedTokens.sublist(start, end);
+
+      // Use data-only + high-priority Android delivery for actionable partner
+      // help requests (when androidChannelId is null) alongside an APNs alert
+      // carrying `category` (without `content-available: 1` so iOS does not
+      // trigger a duplicate background notification).
+      final payloadMap = <String, dynamic>{
+        'tokens': batchTokens,
+        'data': <String, String>{
+          'title': title,
+          'body': body,
+          ...data,
+        },
+        'android': <String, dynamic>{
+          'priority': 'high',
+          if (androidChannelId != null && androidChannelId.isNotEmpty)
+            'notification': <String, dynamic>{
+              'channelId': androidChannelId,
+              'title': title,
+              'body': body,
+            },
+        },
+        'apns': <String, dynamic>{
+          'headers': <String, dynamic>{'apns-priority': '10'},
+          'payload': <String, dynamic>{
+            'aps': <String, dynamic>{
+              'alert': <String, dynamic>{
+                'title': title,
+                'body': body,
+              },
+              'sound': 'default',
+              if (apnsCategory != null && apnsCategory.isNotEmpty)
+                'category': apnsCategory,
+            },
+          },
+        },
+      };
+
+      final jsPayload = js.JsObject.jsify(payloadMap);
+      final promise = _callJs(_messaging, 'sendEachForMulticast', [jsPayload]);
+      final result = await _safePromiseToFuture<dynamic>(promise);
+
+      totalSuccess += _getJsProp<num>(result, 'successCount')?.toInt() ?? 0;
+      totalFailure += _getJsProp<num>(result, 'failureCount')?.toInt() ?? 0;
+
+      final responses = _getJsProp<List<dynamic>>(result, 'responses');
+      if (responses != null) {
+        for (var i = 0; i < responses.length && i < batchTokens.length; i++) {
+          final item = responses[i];
+          final ok = _getJsProp<bool>(item, 'success') ?? false;
+          if (!ok) {
+            final err = _getJsProp<dynamic>(item, 'error');
+            final code = err != null ? _getJsProp<String>(err, 'code') : null;
+            if (code != null && _staleTokenErrorCodes.contains(code)) {
+              invalidTokens.add(batchTokens[i]);
+            }
+          }
+        }
+      }
+    }
+
+    return FcmMulticastResult(
+      successCount: totalSuccess,
+      failureCount: totalFailure,
+      invalidTokens: invalidTokens,
+    );
   }
 }
 

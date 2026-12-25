@@ -66,6 +66,7 @@ dependencies:
   path_provider: ^2.1.5
   core:
     path: ../core
+  firebase_messaging: ^17.2.0
 
 
 dev_dependencies:

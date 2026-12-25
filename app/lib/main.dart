@@ -2,6 +2,7 @@ import 'dart:async' show Completer, unawaited;
 import 'dart:io' show Platform;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:dynamic_color/dynamic_color.dart';
@@ -18,6 +19,7 @@ import 'logic/app_logger.dart';
 import 'logic/crashlytics_service.dart';
 import 'logic/error_handler.dart';
 import 'logic/auth_repository.dart';
+import 'logic/fcm_push_service.dart';
 import 'logic/unified_task_repository.dart';
 import 'logic/task_sync_service.dart';
 import 'logic/notification_service.dart';
@@ -161,6 +163,8 @@ Future<void> bootstrapApp({
         persistenceEnabled: false,
         webExperimentalAutoDetectLongPolling: true,
       );
+    } else {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     }
   } catch (e) {
     debugPrint("Firebase initialization error: $e");

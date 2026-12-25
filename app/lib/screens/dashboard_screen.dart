@@ -19,6 +19,7 @@ import '../widgets/app_snackbar.dart';
 import '../widgets/edit_capacity_sheet.dart';
 import '../widgets/default_capacity_template_sheet.dart';
 import '../widgets/day_plan_banner.dart';
+import '../widgets/incoming_help_requests_banner.dart';
 import '../widgets/running_behind_sheet.dart';
 import '../logic/system_tasks/system_task_providers.dart';
 
@@ -107,6 +108,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 16),
           ],
+
+          const IncomingHelpRequestsBanner(margin: EdgeInsets.only(bottom: 12)),
 
           DayPlanBanner(
             day: CivilDay.fromDateTime(today),

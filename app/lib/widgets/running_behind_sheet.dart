@@ -6,13 +6,17 @@ import '../logic/auth_repository.dart';
 import '../logic/civil_day.dart';
 import '../logic/day_plan_provider.dart';
 import '../logic/day_plan_solver.dart';
+import '../logic/family.dart';
+import '../logic/family_repository.dart';
 import '../logic/l10n_extension.dart';
 import '../logic/notification_service.dart';
+import '../logic/partner_help_client.dart';
 import '../logic/task_repository.dart';
 import '../logic/task_schedule.dart';
 import '../logic/user_settings.dart';
 import '../logic/user_settings_repository.dart';
 import 'app_snackbar.dart';
+import 'ask_partner_help_sheet.dart';
 import 'day_plan_proposal_sheet.dart';
 import 'time_blocks_editor_sheet.dart';
 
@@ -466,28 +470,12 @@ class _RunningBehindSheetState extends ConsumerState<RunningBehindSheet> {
                             title: l10n.dayPlanSectionConflicts,
                           ),
                           for (final change in proposal.conflicts)
-                            Card(
-                              key: Key(
-                                'running_behind_conflict_${change.instance.id}',
-                              ),
-                              color: theme.colorScheme.errorContainer
-                                  .withValues(alpha: 0.45),
-                              margin: const EdgeInsets.only(bottom: 8),
-                              child: ListTile(
-                                leading: Icon(
-                                  Icons.error_outline,
-                                  color: theme.colorScheme.error,
-                                ),
-                                title: Text(
-                                  change.instance.title,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  localizedDayPlanChangeReason(context, change),
-                                ),
-                              ),
+                            _buildConflictCard(
+                              context,
+                              theme,
+                              change,
+                              schedulesById: schedulesById,
+                              currentUserId: currentUserId,
                             ),
                         ],
                       ],
@@ -598,6 +586,67 @@ class _RunningBehindSheetState extends ConsumerState<RunningBehindSheet> {
         ),
         subtitle: Text(localizedDayPlanChangeReason(context, change)),
         controlAffinity: ListTileControlAffinity.leading,
+      ),
+    );
+  }
+
+  Widget _buildConflictCard(
+    BuildContext context,
+    ThemeData theme,
+    DayPlanChange change, {
+    required Map<String, TaskSchedule> schedulesById,
+    required String? currentUserId,
+  }) {
+    final familyId = ref.watch(familyProfileStreamProvider).value?.familyId;
+    final Family? family = (familyId != null && familyId.isNotEmpty)
+        ? ref.watch(familyStreamProvider(familyId)).value
+        : null;
+    final hasPartner =
+        family != null &&
+        currentUserId != null &&
+        family.members.values.any((m) => m.userId != currentUserId);
+
+    return Card(
+      key: Key('running_behind_conflict_${change.instance.id}'),
+      color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: Icon(Icons.error_outline, color: theme.colorScheme.error),
+            title: Text(
+              change.instance.title,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(localizedDayPlanChangeReason(context, change)),
+          ),
+          if (hasPartner)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  key: Key('running_behind_ask_partner_${change.instance.id}'),
+                  icon: const Icon(Icons.handshake_outlined, size: 18),
+                  label: Text(context.l10n.askPartnerButton),
+                  onPressed: () {
+                    AskPartnerHelpSheet.show(
+                      context,
+                      familyId: family.id,
+                      familyMembers: family.members.values.toList(),
+                      currentUserId: currentUserId,
+                      instance: change.instance,
+                      schedule: schedulesById[change.instance.scheduleId],
+                      initialReason: _preset == RunningBehindPreset.lowEnergy
+                          ? PartnerHelpReason.lowEnergy
+                          : PartnerHelpReason.runningBehind,
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

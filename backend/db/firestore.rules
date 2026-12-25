@@ -74,6 +74,11 @@ service cloud.firestore {
       match /labels/{labelId} {
         allow read, write: if isUser(userId);
       }
+
+      // Device FCM Push Tokens: Only the user themselves can read/write their own devices
+      match /devices/{deviceId} {
+        allow read, write: if isUser(userId);
+      }
     }
 
     // Families: Users can read if they are members. Any authenticated user can create.
@@ -180,6 +185,21 @@ service cloud.firestore {
         allow read: if isFamilyMember();
         allow create, update: if isFamilyParent();
         allow delete: if isFamilyParent() || isSoleFamilyMember();
+      }
+
+      // Family-scoped Partner Help Requests
+      // Creation and accept/decline transitions are handled by Cloud Functions
+      // (requestPartnerHelp / respondPartnerHelp); family members can stream
+      // live requests and the requester may cancel their own pending request.
+      match /helpRequests/{requestId} {
+        allow read: if isFamilyMember();
+        allow create: if false;
+        allow update: if isFamilyMember() &&
+          resource.data.requestedByUserId == request.auth.uid &&
+          resource.data.status == 'pending' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt']) &&
+          request.resource.data.status == 'cancelled';
+        allow delete: if false;
       }
     }
 

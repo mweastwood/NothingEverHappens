@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../logic/auth_repository.dart';
+import '../logic/fcm_push_service.dart';
 import '../logic/notification_action_handler.dart';
 import '../logic/notification_service.dart';
 import '../widgets/home_search_and_shortcut_widget.dart';
@@ -114,6 +115,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Activate FCM token registration & foreground message listeners when
+    // authenticated on mobile platforms (no-op on web and in tests without Firebase).
+    ref.watch(fcmPushServiceProvider);
+
     ref.listen<RunningBehindTrigger?>(pendingRunningBehindPromptProvider, (
       previous,
       next,

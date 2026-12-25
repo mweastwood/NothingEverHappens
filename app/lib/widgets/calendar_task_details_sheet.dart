@@ -5,13 +5,17 @@ import 'package:intl/intl.dart';
 import '../logic/auth_repository.dart';
 import '../logic/calendar_day_task.dart';
 import '../logic/civil_day.dart';
+import '../logic/family.dart';
+import '../logic/family_repository.dart';
 import '../logic/l10n_extension.dart';
+import '../logic/partner_help_client.dart';
 import '../logic/task_instance.dart';
 import '../logic/task_repository.dart';
 import '../logic/task_schedule.dart';
 import '../logic/utils/format_utils.dart';
 import '../screens/create_task_screen.dart';
 import 'app_snackbar.dart';
+import 'ask_partner_help_sheet.dart';
 import 'calendar_month_card.dart';
 
 /// Modal bottom sheet displaying detailed information and actions for a single task.
@@ -416,6 +420,63 @@ class CalendarTaskDetailsSheet extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
               ],
+
+              // Ask Partner for Help button (only for pending, handoff-eligible
+              // instances when in a multi-member family)
+              if (task.isInstance &&
+                  updatedInstance != null &&
+                  updatedInstance.status == TaskStatus.pending &&
+                  !isCompleted &&
+                  currentUserId != null &&
+                  !(isFamily &&
+                      updatedInstance.familyCompletionMode ==
+                          FamilyCompletionMode.individual) &&
+                  !(isFamily &&
+                      updatedInstance.assignedUserId != null &&
+                      updatedInstance.assignedUserId != currentUserId))
+                Builder(
+                  builder: (context) {
+                    final familyId = ref
+                        .watch(familyProfileStreamProvider)
+                        .value
+                        ?.familyId;
+                    if (familyId == null || familyId.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final Family? family = ref
+                        .watch(familyStreamProvider(familyId))
+                        .value;
+                    final hasPartner =
+                        family != null &&
+                        family.members.values.any(
+                          (m) => m.userId != currentUserId,
+                        );
+                    if (!hasPartner) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: OutlinedButton.icon(
+                        key: const Key(
+                          'calendar_task_details_ask_partner_button',
+                        ),
+                        icon: const Icon(Icons.handshake_outlined, size: 18),
+                        label: Text(context.l10n.askPartnerForHelpTitle),
+                        onPressed: () {
+                          AskPartnerHelpSheet.show(
+                            context,
+                            familyId: family.id,
+                            familyMembers: family.members.values.toList(),
+                            currentUserId: currentUserId,
+                            instance: updatedInstance,
+                            schedule: resolvedSchedule,
+                            initialReason: PartnerHelpReason.custom,
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
 
               // Edit Task button (if schedule is available)
               if (resolvedSchedule != null) ...[

@@ -13,6 +13,8 @@ abstract final class FirestorePaths {
   static const String invites = 'invites';
   static const String recipes = 'recipes';
   static const String labels = 'labels';
+  static const String devices = 'devices';
+  static const String helpRequests = 'helpRequests';
 }
 
 /// Centralized typed collection reference helpers with converters.

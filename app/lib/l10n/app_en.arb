@@ -1427,5 +1427,123 @@
   "notificationActionDone": "Done",
   "notificationActionSnooze15m": "Snooze 15m",
   "notificationActionRunningBehind": "Running Behind",
-  "notificationSnoozedBody": "Snoozed reminder for your task"
+  "notificationSnoozedBody": "Snoozed reminder for your task",
+  "notificationActionHelpAccept": "Accept",
+  "notificationActionHelpDecline": "Can't today",
+  "askPartnerButton": "Ask Partner",
+  "askPartnerForHelpTitle": "Ask Partner for Help",
+  "askPartnerForHelpSubtitle": "Send a quick handoff request — nothing moves until they accept.",
+  "askPartnerSelectMemberLabel": "Who can help?",
+  "askPartnerReasonLabel": "Why do you need a hand?",
+  "askPartnerReasonRunningBehind": "Running behind",
+  "askPartnerReasonOverbooked": "Overbooked",
+  "askPartnerReasonLowEnergy": "Low energy",
+  "askPartnerReasonCustom": "Other",
+  "askPartnerNoteLabel": "Optional note",
+  "askPartnerNoteHint": "e.g. Stuck in traffic ~30 min",
+  "askPartnerSendButton": "Send Help Request",
+  "askPartnerSentSnackbar": "Help request sent to {partnerName}",
+  "@askPartnerSentSnackbar": {
+    "placeholders": {
+      "partnerName": {
+        "type": "String"
+      }
+    }
+  },
+  "askPartnerAlreadyPendingSnackbar": "A help request to {partnerName} is already pending",
+  "@askPartnerAlreadyPendingSnackbar": {
+    "placeholders": {
+      "partnerName": {
+        "type": "String"
+      }
+    }
+  },
+  "askPartnerNoMembersAvailable": "Invite a family member first to ask for help with tasks.",
+  "partnerAvailabilityFreeNow": "Free now · ~{duration} open today",
+  "@partnerAvailabilityFreeNow": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerAvailabilityFreeAfter": "~{duration} free after {time}",
+  "@partnerAvailabilityFreeAfter": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerAvailabilityInBlockFreeAfter": "In {blockLabel} · ~{duration} free after {time}",
+  "@partnerAvailabilityInBlockFreeAfter": {
+    "placeholders": {
+      "blockLabel": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerAvailabilityBusyToday": "No open time left today",
+  "partnerAvailabilityCapacityHint": "~{duration} capacity today",
+  "@partnerAvailabilityCapacityHint": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "incomingHelpBannerTitle": "{requesterName} asked for help",
+  "@incomingHelpBannerTitle": {
+    "placeholders": {
+      "requesterName": {
+        "type": "String"
+      }
+    }
+  },
+  "incomingHelpAcceptButton": "Accept",
+  "incomingHelpDeclineButton": "Can't today",
+  "incomingHelpAcceptedSnackbar": "Accepted \"{taskTitle}\"",
+  "@incomingHelpAcceptedSnackbar": {
+    "placeholders": {
+      "taskTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "incomingHelpDeclinedSnackbar": "Declined \"{taskTitle}\"",
+  "@incomingHelpDeclinedSnackbar": {
+    "placeholders": {
+      "taskTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerAvailabilityOpenOnDay": "~{duration} open",
+  "@partnerAvailabilityOpenOnDay": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerAvailabilityNoOpenTimeOnDay": "No open time available",
+  "partnerAvailabilityCapacityOnDay": "~{duration} capacity",
+  "@partnerAvailabilityCapacityOnDay": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "partnerHelpActionFailedTitle": "Couldn't send response",
+  "partnerHelpActionFailedBody": "Open the app to respond to this help request."
 }

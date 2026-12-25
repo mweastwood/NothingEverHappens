@@ -16,6 +16,7 @@ import '../logic/user_settings.dart';
 import '../logic/user_settings_repository.dart';
 import '../logic/task_instance.dart';
 import '../logic/sort_helper.dart';
+import '../widgets/incoming_help_requests_banner.dart';
 import '../widgets/sort_bar.dart';
 import '../widgets/system_task_widget.dart';
 import '../logic/system_tasks/system_task.dart';
@@ -514,6 +515,12 @@ class _TaskListScreenState extends ConsumerState<TaskListScreen> {
               ],
             ),
             slivers: [
+              if (searchQuery.isEmpty)
+                const SliverToBoxAdapter(
+                  child: IncomingHelpRequestsBanner(
+                    margin: EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  ),
+                ),
               if (showCapacityPrompt && searchQuery.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(

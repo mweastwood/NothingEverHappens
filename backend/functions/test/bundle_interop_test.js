@@ -24,6 +24,8 @@ async function runTests() {
     'status',
     'scheduleFamilyTasks',
     'processFamilySchedule',
+    'requestPartnerHelp',
+    'respondPartnerHelp',
     'processHistoryCleanup',
     'processFamilyScheduleDirect',
     'processExternalTaskEventDirect',
@@ -590,6 +592,89 @@ async function runTests() {
     'getFirebaseAdminDb(mockDb) must pass through the provided mock jsDb instance'
   );
   console.log('✔ Default getFirebaseAdminDb() cold start initializes modular Firestore cleanly');
+
+  // 14. Verify modular firebase-admin/messaging and JsMessagingService payload marshaling + stale token pruning
+  const messagingModule = require('firebase-admin/messaging');
+  assert(
+    typeof messagingModule.getMessaging === 'function',
+    'firebase-admin/messaging getMessaging must be a function'
+  );
+
+  let capturedMulticastPayload = null;
+  const mockMessaging = {
+    sendEachForMulticast: async (payload) => {
+      capturedMulticastPayload = payload;
+      return {
+        successCount: 1,
+        failureCount: 1,
+        responses: [
+          { success: true, messageId: 'msg-1' },
+          {
+            success: false,
+            error: { code: 'messaging/registration-token-not-registered' },
+          },
+        ],
+      };
+    },
+  };
+  const multicastRes = await funcs.sendMulticastDirect(
+    mockMessaging,
+    ['tok-live', 'tok-dead'],
+    'Help requested: Prep Dinner',
+    'Alice asked for help',
+    { type: 'partner_help_request', requestId: 'HR-1' },
+    null,
+    'partner_help_category'
+  );
+  assert(capturedMulticastPayload, 'Expected multicast payload to be sent');
+  assert(Array.isArray(capturedMulticastPayload.tokens), 'tokens must be a native JS Array');
+  assert.deepStrictEqual(capturedMulticastPayload.tokens, ['tok-live', 'tok-dead']);
+  assert.strictEqual(capturedMulticastPayload.android.priority, 'high');
+  assert.strictEqual(
+    capturedMulticastPayload.android.notification,
+    undefined,
+    'Data-only Android push must omit android.notification block'
+  );
+  assert.strictEqual(
+    capturedMulticastPayload.apns.payload.aps.category,
+    'partner_help_category',
+    'APNs payload must carry partner_help_category for iOS action buttons'
+  );
+  assert.strictEqual(
+    capturedMulticastPayload.apns.payload.aps['content-available'],
+    undefined,
+    'APNs alert payload must omit content-available to prevent duplicate iOS notifications'
+  );
+  assert.strictEqual(multicastRes.successCount, 1);
+  assert.strictEqual(multicastRes.failureCount, 1);
+  assert.deepStrictEqual(multicastRes.invalidTokens, ['tok-dead']);
+  console.log('✔ firebase-admin/messaging & JsMessagingService marshal payloads and prune stale tokens cleanly');
+
+  // 15. Verify JsFirestoreDatabase.runTransaction marshaling & Dart return preservation
+  const txStore = { 'doc-1': { count: 4 } };
+  const mockTxDb = {
+    collection: () => ({
+      doc: (id) => ({ id }),
+    }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async (ref) => ({
+          id: ref.id,
+          exists: Boolean(txStore[ref.id]),
+          data: () => txStore[ref.id] || null,
+          ref,
+        }),
+        set: (ref, data) => {
+          txStore[ref.id] = data;
+        },
+      };
+      return await fn(tx);
+    },
+  };
+  const txRes = await funcs.runTransactionDirect(mockTxDb, 'doc-1');
+  assert.strictEqual(txRes.count, 5);
+  assert.strictEqual(txStore['doc-1'].count, 5);
+  console.log('✔ JsFirestoreDatabase.runTransaction executes and preserves Dart return values cleanly');
 
   console.log('\nAll Node.js Bundle Interop Integration Tests passed successfully!');
 }
