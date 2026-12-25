@@ -809,5 +809,56 @@ describe('Firestore Security Rules', () => {
       // Delete is denied
       await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').delete());
     });
+
+    it('allows users to read and delete their own oauthTokens while denying create/update, cross-user access, and backend-only OAuth/MCP collections', async () => {
+      await seedData(async (context) => {
+        const db = context.firestore();
+        await db.collection('users').doc('alice').set({ familyId: 'fam-1' });
+        await db.collection('users').doc('bob').set({ familyId: 'fam-1' });
+        await db.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').set({
+          clientName: 'Gemini',
+          scopes: ['mcp:read', 'mcp:write'],
+          revoked: false
+        });
+        await db.collection('oauthClients').doc('cli-1').set({ clientName: 'Gemini' });
+        await db.collection('oauthAuthRequests').doc('req-1').set({ clientId: 'cli-1' });
+        await db.collection('oauthCodes').doc('code-1').set({ uid: 'alice' });
+        await db.collection('oauthTokenLookup').doc('hash-1').set({ uid: 'alice', tokenId: 'tok-1' });
+        await db.collection('oauthRefreshLookup').doc('rhash-1').set({ uid: 'alice', tokenId: 'tok-1' });
+        await db.collection('mcpProposals').doc('prop-1').set({ uid: 'alice' });
+      });
+
+      const aliceDb = testEnv.authenticatedContext('alice').firestore();
+      const bobDb = testEnv.authenticatedContext('bob').firestore();
+
+      // Self read is allowed; self create/update are denied
+      await assertSucceeds(aliceDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').get());
+      await assertFails(aliceDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-2').set({
+        clientName: 'Forged'
+      }));
+      await assertFails(aliceDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').update({
+        scopes: ['mcp:read', 'mcp:write', 'mcp:partner_help']
+      }));
+
+      // Same-family member Bob cannot read or delete Alice's oauthTokens
+      await assertFails(bobDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').get());
+      await assertFails(bobDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').delete());
+
+      // Self delete (revoke) is allowed
+      await assertSucceeds(aliceDb.collection('users').doc('alice').collection('oauthTokens').doc('tok-1').delete());
+
+      // Backend-only collections are completely inaccessible from clients
+      for (const [col, docId] of [
+        ['oauthClients', 'cli-1'],
+        ['oauthAuthRequests', 'req-1'],
+        ['oauthCodes', 'code-1'],
+        ['oauthTokenLookup', 'hash-1'],
+        ['oauthRefreshLookup', 'rhash-1'],
+        ['mcpProposals', 'prop-1']
+      ]) {
+        await assertFails(aliceDb.collection(col).doc(docId).get());
+        await assertFails(aliceDb.collection(col).doc('new-doc').set({ x: 1 }));
+      }
+    });
   });
 });

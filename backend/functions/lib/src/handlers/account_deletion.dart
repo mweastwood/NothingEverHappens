@@ -160,6 +160,30 @@ Future<AccountDeletionResult> deleteUserAccountData(
     }
   }
 
+  // 3b. OAuth 2.1 & MCP backend-only index/ephemeral doc cleanup
+  for (final colName in const [
+    'oauthAuthRequests',
+    'oauthTokenLookup',
+    'oauthRefreshLookup',
+    'oauthCodes',
+    'mcpProposals',
+  ]) {
+    try {
+      final snap =
+          await db.collection(colName).where('uid', '==', userId).get();
+      if (snap.docs.isNotEmpty) {
+        await commitOperationsInChunks(
+          db,
+          snap.docs
+              .map((doc) => (WriteBatch batch) => batch.delete(doc.ref))
+              .toList(),
+        );
+      }
+    } catch (err) {
+      logWarn('Failed to purge $colName during account deletion: $err');
+    }
+  }
+
   // 4. User data cleanup: purge user document and all subcollections
   await db.recursiveDelete(userRef);
 

@@ -15,6 +15,7 @@ abstract final class FirestorePaths {
   static const String labels = 'labels';
   static const String devices = 'devices';
   static const String helpRequests = 'helpRequests';
+  static const String oauthTokens = 'oauthTokens';
 }
 
 /// Centralized typed collection reference helpers with converters.

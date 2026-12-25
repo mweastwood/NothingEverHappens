@@ -107,6 +107,31 @@ Future<HistoryCleanupResult> processHistoryCleanup(
       }
     }
 
+    // Best-effort sweep of expired short-lived OAuth 2.1 / MCP ephemeral documents.
+    final nowIso = referenceNow.toUtc().toIso8601String();
+    for (final colName in const [
+      'oauthAuthRequests',
+      'oauthCodes',
+      'mcpProposals',
+    ]) {
+      try {
+        final expiredSnap = await db
+            .collection(colName)
+            .where('expiresAt', '<=', nowIso)
+            .limit(batchLimit)
+            .get();
+        if (!expiredSnap.empty) {
+          final batch = db.batch();
+          for (final doc in expiredSnap.docs) {
+            batch.delete(doc.ref);
+          }
+          await batch.commit();
+        }
+      } catch (err) {
+        logWarn('Failed to sweep expired $colName docs: $err');
+      }
+    }
+
     final durationMs = DateTime.now().millisecondsSinceEpoch - startTime;
     logInfo(
       'History cleanup completed successfully: deleted $totalDeleted documents across $batchesProcessed batches in ${durationMs}ms',

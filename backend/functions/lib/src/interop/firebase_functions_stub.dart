@@ -2,6 +2,8 @@ import 'dart:convert';
 
 abstract class HttpRequest {
   String get method;
+  String get path;
+  String get originalUrl;
   Map<String, dynamic> get headers;
   Map<String, dynamic> get query;
   dynamic get body;
@@ -9,13 +11,19 @@ abstract class HttpRequest {
 
 abstract class HttpResponse {
   HttpResponse status(int code);
+  HttpResponse setHeader(String name, String value);
   void json(dynamic data);
   void send(String data);
+  void redirect(int statusCode, String url);
 }
 
 class TestHttpRequest implements HttpRequest {
   @override
   final String method;
+  @override
+  final String path;
+  @override
+  final String originalUrl;
   @override
   final Map<String, dynamic> headers;
   @override
@@ -25,20 +33,30 @@ class TestHttpRequest implements HttpRequest {
 
   TestHttpRequest({
     this.method = 'GET',
+    this.path = '/',
+    String? originalUrl,
     this.headers = const {},
     this.query = const {},
     this.body,
-  });
+  }) : originalUrl = originalUrl ?? path;
 }
 
 class TestHttpResponse implements HttpResponse {
   int statusCode = 200;
+  final Map<String, String> headers = {};
   dynamic responseData;
   String? sentData;
+  String? redirectedTo;
 
   @override
   HttpResponse status(int code) {
     statusCode = code;
+    return this;
+  }
+
+  @override
+  HttpResponse setHeader(String name, String value) {
+    headers[name.toLowerCase()] = value;
     return this;
   }
 
@@ -51,6 +69,13 @@ class TestHttpResponse implements HttpResponse {
   @override
   void send(String data) {
     sentData = data;
+  }
+
+  @override
+  void redirect(int code, String url) {
+    statusCode = code;
+    headers['location'] = url;
+    redirectedTo = url;
   }
 }
 

@@ -6,6 +6,8 @@ import 'package:functions/src/handlers/auth_helpers.dart';
 import 'package:functions/src/handlers/cleanup_history.dart';
 import 'package:functions/src/handlers/day_plan_api.dart';
 import 'package:functions/src/handlers/family_scheduler.dart';
+import 'package:functions/src/handlers/mcp_handler.dart';
+import 'package:functions/src/handlers/oauth_handlers.dart';
 import 'package:functions/src/handlers/partner_help.dart';
 import 'package:functions/src/handlers/status.dart';
 import 'package:functions/src/handlers/task_events.dart';
@@ -152,6 +154,24 @@ void main() {
     },
   );
   exportFunction('replanDay', replanDayFn);
+
+  // 6g. oauthServer HTTP endpoint (OAuth 2.1 + PKCE + DCR + Discovery + PAT)
+  final oauthServerFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleOAuthServer(req, res);
+    },
+  );
+  exportFunction('oauthServer', oauthServerFn);
+
+  // 6h. mcpServer HTTP endpoint (Stateless Streamable HTTP MCP JSON-RPC 2.0)
+  final mcpServerFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleMcpServer(req, res);
+    },
+  );
+  exportFunction('mcpServer', mcpServerFn);
 
   // 7. export processHistoryCleanup for testing & direct invocation parity
   exportFunction(
@@ -411,6 +431,75 @@ void main() {
             default:
               throw ArgumentError('Unknown day plan endpoint: $endpoint');
           }
+          return true;
+        })(),
+      );
+    }),
+  );
+
+  // 15. export invokeOAuthHttpDirect & invokeMcpHttpDirect for full OAuth 2.1
+  // PKCE + Streamable HTTP MCP round-trip verification in the compiled JS bundle
+  exportFunction(
+    'invokeOAuthHttpDirect',
+    js.allowInterop(([
+      dynamic jsDb,
+      dynamic jsAuth,
+      dynamic rawReq,
+      dynamic rawRes,
+      String? originOverride,
+      dynamic now,
+    ]) {
+      return futureToJsPromise(
+        (() async {
+          final db = getFirebaseAdminDb(jsDb);
+          final auth = jsAuth != null ? getFirebaseAdminAuth(jsAuth) : null;
+          final httpReq = wrapRawHttpRequest(rawReq);
+          final httpRes = wrapRawHttpResponse(rawRes);
+          final nowDate = parseFlexibleTimestamp(now);
+          await handleOAuthServer(
+            httpReq,
+            httpRes,
+            db: db,
+            auth: auth,
+            originOverride: originOverride,
+            now: nowDate,
+          );
+          return true;
+        })(),
+      );
+    }),
+  );
+
+  exportFunction(
+    'invokeMcpHttpDirect',
+    js.allowInterop(([
+      dynamic jsDb,
+      dynamic jsAuth,
+      dynamic jsMessaging,
+      dynamic rawReq,
+      dynamic rawRes,
+      String? originOverride,
+      dynamic now,
+    ]) {
+      return futureToJsPromise(
+        (() async {
+          final db = getFirebaseAdminDb(jsDb);
+          final auth = jsAuth != null ? getFirebaseAdminAuth(jsAuth) : null;
+          final messaging = jsMessaging != null
+              ? getFirebaseAdminMessaging(jsMessaging)
+              : null;
+          final httpReq = wrapRawHttpRequest(rawReq);
+          final httpRes = wrapRawHttpResponse(rawRes);
+          final nowDate = parseFlexibleTimestamp(now);
+          await handleMcpServer(
+            httpReq,
+            httpRes,
+            db: db,
+            auth: auth,
+            messaging: messaging,
+            originOverride: originOverride,
+            now: nowDate,
+          );
           return true;
         })(),
       );

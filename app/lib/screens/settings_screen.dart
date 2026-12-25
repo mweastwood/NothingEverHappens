@@ -13,6 +13,7 @@ import '../logic/user_settings_repository.dart';
 import '../widgets/debug_state_share_helper.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/time_blocks_editor_sheet.dart';
+import 'connected_apps_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -625,6 +626,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         )
                       : const Icon(Icons.save_outlined),
                   label: Text(context.l10n.saveButton),
+                ),
+                const SizedBox(height: 24),
+                Card(
+                  child: ListTile(
+                    key: const Key('open_connected_apps_tile'),
+                    leading: const Icon(Icons.auto_awesome_outlined, size: 28),
+                    title: const Text('AI & Connected Apps (MCP)'),
+                    subtitle: const Text(
+                      'Link Gemini Connected Apps, manage OAuth sessions, or create scoped CLI tokens',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ConnectedAppsScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),

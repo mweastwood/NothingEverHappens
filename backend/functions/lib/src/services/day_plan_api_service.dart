@@ -157,6 +157,49 @@ class DayPlanApiService {
     );
   }
 
+  /// Computes a 7-day rolling overview using a single Firestore user-context
+  /// load instead of repeating collection scans per day.
+  Future<Map<String, dynamic>> getWeekOverview({
+    required String callerUid,
+    int? tzOffsetMinutes,
+    DateTime? now,
+    int dayCount = 7,
+  }) async {
+    final effectiveNow = (now ?? DateTime.now()).toUtc();
+    final context = await _loadUserContext(callerUid, now: effectiveNow);
+    final timing = _resolveLocalTiming(
+      now: effectiveNow,
+      tzOffsetMinutes: tzOffsetMinutes ?? context.storedTzOffsetMinutes ?? 0,
+    );
+    final prepared = _prepareInstancesForPlan(context.allInstances, callerUid);
+    final days = <Map<String, dynamic>>[];
+
+    for (var offset = 0; offset < dayCount; offset++) {
+      final target = timing.day.addDays(offset);
+      final plan = solver.planDay(
+        day: target,
+        instances: prepared.attributable,
+        schedulesById: context.schedulesById,
+        settings: context.settings,
+        lastCompletionByScheduleId: prepared.lastCompletionByScheduleId,
+      );
+      final snapshot = _buildTileSnapshot(
+        plan: plan,
+        context: context,
+        callerUid: callerUid,
+        generatedAt: timing.utcNow,
+        nowMinuteOfDay: offset == 0 ? timing.nowMinuteOfDay : 0,
+        tzOffsetMinutes: timing.tzOffsetMinutes,
+      );
+      days.add(snapshot.toJson());
+    }
+
+    return {
+      'startDay': timing.day.toIso8601String(),
+      'days': days,
+    };
+  }
+
   /// Transactionally marks a personal or family [TaskInstance] completed (or
   /// reopens it when [uncomplete] is `true`), returning the updated
   /// [DayPlanTileSnapshot] so thin Wear OS clients refresh in one round-trip.
