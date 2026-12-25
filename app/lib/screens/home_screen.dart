@@ -1,9 +1,14 @@
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import '../logic/auth_repository.dart';
+import '../logic/notification_action_handler.dart';
+import '../logic/notification_service.dart';
 import '../widgets/home_search_and_shortcut_widget.dart';
+import '../widgets/running_behind_sheet.dart';
 import '../logic/app_route_manager.dart';
 import 'create_task_screen.dart';
 import 'task_list_screen.dart';
@@ -45,7 +50,52 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         },
         currentIndex: ref.read(homeTabIndexProvider),
       );
+      unawaited(_checkPendingOrLaunchRunningBehind());
     });
+  }
+
+  Future<void> _checkPendingOrLaunchRunningBehind() async {
+    if (!mounted) return;
+    final pending = ref.read(pendingRunningBehindPromptProvider);
+    if (pending != null) {
+      await _openRunningBehindFromTrigger(pending);
+      return;
+    }
+
+    try {
+      final launchResponse = await ref
+          .read(notificationServiceProvider)
+          .getLaunchNotificationResponse();
+      if (!mounted || launchResponse == null) return;
+      if (launchResponse.actionId == NotificationActionIds.runningBehind) {
+        final payload = NotificationActionPayload.tryParse(
+          launchResponse.payload,
+        );
+        await _openRunningBehindFromTrigger(
+          RunningBehindTrigger(
+            initialDelayMinutes: 30,
+            sourceTaskTitle: (payload != null && payload.title.isNotEmpty)
+                ? payload.title
+                : null,
+            triggeredAt: DateTime.now(),
+          ),
+        );
+      }
+    } catch (_) {
+      // Ignore in test environments where notification service is unconfigured.
+    }
+  }
+
+  Future<void> _openRunningBehindFromTrigger(
+    RunningBehindTrigger trigger,
+  ) async {
+    ref.read(pendingRunningBehindPromptProvider.notifier).clear();
+    if (!mounted) return;
+    await RunningBehindSheet.show(
+      context,
+      initialDelayMinutes: trigger.initialDelayMinutes,
+      sourceTaskTitle: trigger.sourceTaskTitle,
+    );
   }
 
   Future<void> _addNewTask() async {
@@ -64,6 +114,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<RunningBehindTrigger?>(pendingRunningBehindPromptProvider, (
+      previous,
+      next,
+    ) {
+      if (next != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            unawaited(_openRunningBehindFromTrigger(next));
+          }
+        });
+      }
+    });
+
     final currentIndex = ref.watch(homeTabIndexProvider);
     final isWide = isWideScreen(context);
 

@@ -1015,13 +1015,26 @@ void main() {
       expect(confirmedResult.borrowedFunMinutes, equals(60));
       expect(confirmedResult.proposal.funBorrows, isEmpty);
 
-      // If previously confirmed slot was 20:00..21:00 and solver now places at 19:00..20:00 -> re-prompts!
+      // If previously confirmed slot was 20:00..21:00 and that slot is now
+      // occupied (forcing solver to move dl to 19:00..20:00) -> re-prompts!
+      final schedPinned = _makeSchedule(
+        id: 'S-pin-20',
+        estimatedDuration: const Duration(hours: 1),
+        timeFlexibility: TimeFlexibility.pinned,
+      );
       final movedResult = solver.planDay(
         day: monday,
         instances: [
           _makeInstance(id: 'if1', scheduleId: 'f1', scheduledDate: monday),
           _makeInstance(id: 'if2', scheduleId: 'f2', scheduledDate: monday),
           _makeInstance(id: 'if3', scheduleId: 'f3', scheduledDate: monday),
+          _makeInstance(
+            id: 'ipin20',
+            scheduleId: 'pin20',
+            scheduledDate: monday,
+            start: const RelativeTime(hour: 20, minute: 0),
+            due: const RelativeTime(hour: 21, minute: 0),
+          ),
           _makeInstance(
             id: 'idl',
             scheduleId: 'dl',
@@ -1031,9 +1044,10 @@ void main() {
             statusReason: InstanceStatusReason.userModified.value,
           ),
         ],
-        schedulesById: schedules,
+        schedulesById: {...schedules, 'pin20': schedPinned},
         settings: settings,
       );
+      expect(movedResult.slotForInstance('idl')!.startMinute, equals(19 * 60));
       expect(movedResult.proposal.funBorrows, hasLength(1));
     });
 
@@ -1085,5 +1099,353 @@ void main() {
       expect(cleared.overbookPolicy, isNull);
       expect(cleared.timeFlexibility, isNull);
     });
+  });
+
+  group('Phase 2: Running Behind & Low Energy replanning', () {
+    test(
+      'clearNonEssentials keeps pinned and mustDo tasks while punting punt tasks and skipping routine skip tasks',
+      () {
+        final settings = _standardSettings();
+        final schedPinned = _makeSchedule(
+          id: 'S-pin',
+          title: 'Dentist',
+          estimatedDuration: const Duration(hours: 1),
+          timeFlexibility: TimeFlexibility.pinned,
+        );
+        final schedMust = _makeSchedule(
+          id: 'S-must',
+          title: 'Pay Rent',
+          estimatedDuration: const Duration(minutes: 30),
+          overbookPolicy: OverbookPolicy.mustDo,
+        );
+        final schedPunt = _makeSchedule(
+          id: 'S-punt',
+          title: 'Clean Garage',
+          estimatedDuration: const Duration(hours: 1),
+          overbookPolicy: OverbookPolicy.punt,
+        );
+        final schedSkip = _makeSchedule(
+          id: 'S-skip',
+          title: 'Water Plants',
+          estimatedDuration: const Duration(minutes: 30),
+          overbookPolicy: OverbookPolicy.skip,
+        );
+
+        final result = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 17 * 60, // 5:00 PM
+          instances: [
+            _makeInstance(
+              id: 'I-pin',
+              scheduleId: 'S-pin',
+              title: 'Dentist',
+              scheduledDate: monday,
+              start: const RelativeTime(hour: 17, minute: 0),
+              due: const RelativeTime(hour: 18, minute: 0),
+            ),
+            _makeInstance(
+              id: 'I-must',
+              scheduleId: 'S-must',
+              title: 'Pay Rent',
+              scheduledDate: monday,
+            ),
+            _makeInstance(
+              id: 'I-punt',
+              scheduleId: 'S-punt',
+              title: 'Clean Garage',
+              scheduledDate: monday,
+            ),
+            _makeInstance(
+              id: 'I-skip',
+              scheduleId: 'S-skip',
+              title: 'Water Plants',
+              scheduledDate: monday,
+            ),
+          ],
+          schedulesById: {
+            'S-pin': schedPinned,
+            'S-must': schedMust,
+            'S-punt': schedPunt,
+            'S-skip': schedSkip,
+          },
+          settings: settings,
+          clearNonEssentials: true,
+        );
+
+        // Pinned and mustDo remain scheduled today.
+        expect(result.slotForInstance('I-pin'), isNotNull);
+        expect(result.slotForInstance('I-must'), isNotNull);
+        expect(result.slotForInstance('I-punt'), isNull);
+        expect(result.slotForInstance('I-skip'), isNull);
+
+        expect(result.proposal.punts, hasLength(1));
+        expect(result.proposal.punts.first.instance.id, equals('I-punt'));
+        expect(
+            result.proposal.punts.first.targetDay, equals(monday.addDays(1)));
+
+        expect(result.proposal.skips, hasLength(1));
+        expect(result.proposal.skips.first.instance.id, equals('I-skip'));
+        expect(result.proposal.funBorrows, isEmpty);
+      },
+    );
+
+    test(
+      'replanFromNow with baselineStartMinuteByInstanceId emits shift changes for pushed tasks and omits unchanged ones',
+      () {
+        final settings = _standardSettings();
+        final schedEarly = _makeSchedule(
+          id: 'S-early',
+          title: 'Morning Laundry',
+          estimatedDuration: const Duration(minutes: 30),
+        );
+        final schedLate = _makeSchedule(
+          id: 'S-late',
+          title: 'Evening Prep',
+          estimatedDuration: const Duration(minutes: 30),
+        );
+
+        final instances = [
+          _makeInstance(
+            id: 'I-early',
+            scheduleId: 'S-early',
+            title: 'Morning Laundry',
+            scheduledDate: monday,
+            start: const RelativeTime(hour: 7, minute: 0),
+            due: const RelativeTime(hour: 22, minute: 0),
+          ),
+          _makeInstance(
+            id: 'I-late',
+            scheduleId: 'S-late',
+            title: 'Evening Prep',
+            scheduledDate: monday,
+            start: const RelativeTime(hour: 17, minute: 0),
+            due: const RelativeTime(hour: 22, minute: 0),
+          ),
+        ];
+        final schedulesById = {'S-early': schedEarly, 'S-late': schedLate};
+
+        // Full-day baseline places I-early at 7:00 and I-late at 17:00.
+        final baseline = solver.planDay(
+          day: monday,
+          instances: instances,
+          schedulesById: schedulesById,
+          settings: settings,
+        );
+        final baselineStarts = {
+          for (final slot in baseline.slots) slot.instance.id: slot.startMinute,
+        };
+        expect(baselineStarts['I-early'], equals(7 * 60));
+        expect(baselineStarts['I-late'], equals(17 * 60));
+
+        // At 7:30 AM, user taps "+30 min" -> effectiveStart = 8:00 AM.
+        // I-early shifts 7:00 -> 8:00; I-late stays at 17:00 (no shift!).
+        final replanned = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 7 * 60 + 30,
+          delayMinutes: 30,
+          instances: instances,
+          schedulesById: schedulesById,
+          settings: settings,
+          baselineStartMinuteByInstanceId: baselineStarts,
+        );
+
+        expect(replanned.proposal.hasAnyChanges, isTrue);
+        expect(replanned.proposal.hasMajorChanges, isFalse);
+        expect(replanned.proposal.shifts, hasLength(1));
+        final shift = replanned.proposal.shifts.first;
+        expect(shift.instance.id, equals('I-early'));
+        expect(shift.previousStartMinute, equals(7 * 60));
+        expect(shift.proposedStartMinute, equals(8 * 60));
+        expect(shift.proposedEndMinute, equals(8 * 60 + 30));
+      },
+    );
+
+    test(
+      'mid-day replan with scalar capacity override counts prior completedMinutes against override budget',
+      () {
+        // Override Monday to 2.0h (120m) total on a block-scheduled day.
+        final settings = _standardSettings().copyWith(
+          dailyCapacityOverrides: {monday.toIso8601String(): 2.0},
+        );
+        final schedDone = _makeSchedule(
+          id: 'S-done',
+          estimatedDuration: const Duration(minutes: 90),
+        );
+        final schedPending = _makeSchedule(
+          id: 'S-pending',
+          estimatedDuration: const Duration(minutes: 60),
+          overbookPolicy: OverbookPolicy.punt,
+        );
+
+        // User already completed 90m this morning; only 30m remain under the 2h override,
+        // even though there are 120m of physical open time after 17:00!
+        final result = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 17 * 60,
+          instances: [
+            _makeInstance(
+              id: 'I-done',
+              scheduleId: 'S-done',
+              scheduledDate: monday,
+              status: TaskStatus.completed,
+            ),
+            _makeInstance(
+              id: 'I-pending',
+              scheduleId: 'S-pending',
+              scheduledDate: monday,
+            ),
+          ],
+          schedulesById: {'S-done': schedDone, 'S-pending': schedPending},
+          settings: settings,
+        );
+
+        expect(result.completedMinutes, equals(90));
+        expect(result.usableBudgetMinutes, equals(120));
+        expect(result.budgetUsedMinutes, equals(90));
+        expect(result.freeMinutes, equals(30));
+        // 60m task exceeds the remaining 30m scalar override budget -> proposed punt!
+        expect(result.slotForInstance('I-pending'), isNull);
+        expect(result.proposal.punts, hasLength(1));
+      },
+    );
+
+    test(
+      'mid-day replan with large scalar override still respects physical remaining open time without double-counting completedMinutes',
+      () {
+        // Override Monday to 5.0h (300m); 90m completed earlier; 150m open left
+        // (17:30..19:00 = 90m plus 21:00..22:00 = 60m).
+        final settings = _standardSettings().copyWith(
+          dailyCapacityOverrides: {monday.toIso8601String(): 5.0},
+        );
+        final schedDone = _makeSchedule(
+          id: 'S-done',
+          estimatedDuration: const Duration(minutes: 90),
+        );
+        final schedFits = _makeSchedule(
+          id: 'S-fits',
+          estimatedDuration: const Duration(minutes: 60),
+          overbookPolicy: OverbookPolicy.punt,
+        );
+
+        final result = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 17 * 60 + 30,
+          instances: [
+            _makeInstance(
+              id: 'I-done',
+              scheduleId: 'S-done',
+              scheduledDate: monday,
+              status: TaskStatus.completed,
+            ),
+            _makeInstance(
+              id: 'I-fits',
+              scheduleId: 'S-fits',
+              scheduledDate: monday,
+            ),
+          ],
+          schedulesById: {'S-done': schedDone, 'S-fits': schedFits},
+          settings: settings,
+        );
+
+        // physicalCap = 90 (completed) + 150 (remaining open) = 240 < 300 -> 150m left for pending!
+        expect(result.usableBudgetMinutes, equals(240));
+        expect(result.slotForInstance('I-fits'), isNotNull);
+        expect(
+          result.slotForInstance('I-fits')!.startMinute,
+          equals(17 * 60 + 30),
+        );
+        expect(result.freeMinutes, equals(90));
+      },
+    );
+
+    test(
+      'B1: preserves user-confirmed plannedStartMinute in planDay(effectiveStartMinute: 0) and never proposes backward shifts during replanFromNow',
+      () {
+        final settings = _standardSettings();
+        final schedShifted = _makeSchedule(
+          id: 'S-shifted',
+          title: 'Fold Laundry',
+          estimatedDuration: const Duration(minutes: 30),
+        );
+        final schedOther = _makeSchedule(
+          id: 'S-other',
+          title: 'Quick Tidy',
+          estimatedDuration: const Duration(minutes: 30),
+        );
+
+        // User previously shifted Fold Laundry from 7:00 AM -> 8:00 AM (480).
+        final shiftedInst = _makeInstance(
+          id: 'I-shifted',
+          scheduleId: 'S-shifted',
+          title: 'Fold Laundry',
+          scheduledDate: monday,
+          start: const RelativeTime(hour: 7, minute: 0),
+          due: const RelativeTime(hour: 22, minute: 0),
+          plannedStartMinute: 8 * 60,
+          plannedEndMinute: 8 * 60 + 30,
+          statusReason: InstanceStatusReason.userModified.value,
+        );
+        final otherInst = _makeInstance(
+          id: 'I-other',
+          scheduleId: 'S-other',
+          title: 'Quick Tidy',
+          scheduledDate: monday,
+          start: const RelativeTime(hour: 7, minute: 0),
+          due: const RelativeTime(hour: 22, minute: 0),
+        );
+
+        // 1. Full-day planDay (used by Calendar Timeline) must keep I-shifted at 8:00 AM!
+        final fullDay = solver.planDay(
+          day: monday,
+          instances: [shiftedInst, otherInst],
+          schedulesById: {'S-shifted': schedShifted, 'S-other': schedOther},
+          settings: settings,
+        );
+        expect(
+          fullDay.slotForInstance('I-shifted')!.startMinute,
+          equals(8 * 60),
+        );
+        expect(fullDay.slotForInstance('I-other')!.startMinute, equals(7 * 60));
+        expect(fullDay.proposal.shifts, isEmpty);
+
+        // 2. Running Behind at 7:00 AM (+30m -> 7:30 AM) must NOT move I-shifted backward to 7:30!
+        final earlyReplan = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 7 * 60,
+          delayMinutes: 30,
+          instances: [shiftedInst],
+          schedulesById: {'S-shifted': schedShifted},
+          settings: settings,
+        );
+        expect(
+          earlyReplan.slotForInstance('I-shifted')!.startMinute,
+          equals(8 * 60),
+        );
+        expect(earlyReplan.proposal.shifts, isEmpty);
+
+        // 3. Running Behind at 7:45 AM (+30m -> 8:15 AM) pushes I-shifted forward 8:00 -> 8:15!
+        final lateReplan = solver.replanFromNow(
+          day: monday,
+          nowMinuteOfDay: 7 * 60 + 45,
+          delayMinutes: 30,
+          instances: [shiftedInst],
+          schedulesById: {'S-shifted': schedShifted},
+          settings: settings,
+        );
+        expect(
+          lateReplan.slotForInstance('I-shifted')!.startMinute,
+          equals(8 * 60 + 15),
+        );
+        expect(lateReplan.proposal.shifts, hasLength(1));
+        expect(
+          lateReplan.proposal.shifts.first.previousStartMinute,
+          equals(8 * 60),
+        );
+        expect(
+          lateReplan.proposal.shifts.first.proposedStartMinute,
+          equals(8 * 60 + 15),
+        );
+      },
+    );
   });
 }

@@ -92,7 +92,10 @@ void callbackDispatcher() {
           userId: currentUser.uid,
           isActivePremium: isActivePremium,
         );
-        final notificationService = PlatformNotificationService();
+        final notificationService = PlatformNotificationService(
+          registerBackgroundCallback: false,
+          requestPermissions: false,
+        );
         final repo = UnifiedTaskRepository(
           localDataSource: hiveDataSource,
           syncService: syncService,

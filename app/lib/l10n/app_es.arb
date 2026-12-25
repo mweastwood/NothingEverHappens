@@ -929,5 +929,47 @@
   "timeFlexibilityLabel": "Ubicación en el día",
   "timeFlexibilityAuto": "Auto",
   "timeFlexibilityWindowed": "Flexible",
-  "timeFlexibilityPinned": "Hora fija"
+  "timeFlexibilityPinned": "Hora fija",
+  "runningBehindButtonLabel": "Voy con retraso",
+  "runningBehindSheetTitle": "Voy con retraso",
+  "runningBehindSheetSubtitle": "Elige cómo cambió tu día — revisa cada ajuste antes de mover nada.",
+  "runningBehindPresetPlus30": "+30 min",
+  "runningBehindPresetPlus1Hour": "+1 hora",
+  "runningBehindPresetBusyUntil": "Ocupado hasta {time}",
+  "@runningBehindPresetBusyUntil": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "runningBehindPresetBusyUntilUnset": "Ocupado hasta...",
+  "runningBehindPresetLowEnergy": "Poca energía",
+  "runningBehindTriggeredFromTask": "Desde la tarea: {taskTitle}",
+  "@runningBehindTriggeredFromTask": {
+    "placeholders": {
+      "taskTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "runningBehindNoChangesTitle": "Todo sigue encajando",
+  "runningBehindNoChangesSubtitle": "No es necesario mover ni omitir ninguna tarea con esta opción.",
+  "runningBehindClearNonEssentialsNotice": "Mantiene tareas obligatorias y citas fijas; propone mover u omitir las opcionales.",
+  "dayPlanSectionShifts": "Movidas más tarde hoy",
+  "dayPlanReasonShift": "Movida {fromTime} → {toTime} al tiempo libre",
+  "@dayPlanReasonShift": {
+    "placeholders": {
+      "fromTime": {
+        "type": "String"
+      },
+      "toTime": {
+        "type": "String"
+      }
+    }
+  },
+  "notificationActionDone": "Hecho",
+  "notificationActionSnooze15m": "Posponer 15m",
+  "notificationActionRunningBehind": "Voy con retraso",
+  "notificationSnoozedBody": "Recordatorio pospuesto para tu tarea"
 }

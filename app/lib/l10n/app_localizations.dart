@@ -3982,6 +3982,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fixed time'**
   String get timeFlexibilityPinned;
+
+  /// No description provided for @runningBehindButtonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Running Behind'**
+  String get runningBehindButtonLabel;
+
+  /// No description provided for @runningBehindSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'m Running Behind'**
+  String get runningBehindSheetTitle;
+
+  /// No description provided for @runningBehindSheetSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick how your schedule changed — review every adjustment before anything moves.'**
+  String get runningBehindSheetSubtitle;
+
+  /// No description provided for @runningBehindPresetPlus30.
+  ///
+  /// In en, this message translates to:
+  /// **'+30 min'**
+  String get runningBehindPresetPlus30;
+
+  /// No description provided for @runningBehindPresetPlus1Hour.
+  ///
+  /// In en, this message translates to:
+  /// **'+1 hour'**
+  String get runningBehindPresetPlus1Hour;
+
+  /// No description provided for @runningBehindPresetBusyUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'Busy until {time}'**
+  String runningBehindPresetBusyUntil(String time);
+
+  /// No description provided for @runningBehindPresetBusyUntilUnset.
+  ///
+  /// In en, this message translates to:
+  /// **'Busy until...'**
+  String get runningBehindPresetBusyUntilUnset;
+
+  /// No description provided for @runningBehindPresetLowEnergy.
+  ///
+  /// In en, this message translates to:
+  /// **'Low Energy'**
+  String get runningBehindPresetLowEnergy;
+
+  /// No description provided for @runningBehindTriggeredFromTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Triggered from: {taskTitle}'**
+  String runningBehindTriggeredFromTask(String taskTitle);
+
+  /// No description provided for @runningBehindNoChangesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything still fits'**
+  String get runningBehindNoChangesTitle;
+
+  /// No description provided for @runningBehindNoChangesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No tasks need to move or be skipped for this option.'**
+  String get runningBehindNoChangesSubtitle;
+
+  /// No description provided for @runningBehindClearNonEssentialsNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps must-do tasks and fixed appointments; proposes moving or skipping optional tasks.'**
+  String get runningBehindClearNonEssentialsNotice;
+
+  /// No description provided for @dayPlanSectionShifts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shifted Later Today'**
+  String get dayPlanSectionShifts;
+
+  /// No description provided for @dayPlanReasonShift.
+  ///
+  /// In en, this message translates to:
+  /// **'Shifted {fromTime} → {toTime} to fit open time'**
+  String dayPlanReasonShift(String fromTime, String toTime);
+
+  /// No description provided for @notificationActionDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get notificationActionDone;
+
+  /// No description provided for @notificationActionSnooze15m.
+  ///
+  /// In en, this message translates to:
+  /// **'Snooze 15m'**
+  String get notificationActionSnooze15m;
+
+  /// No description provided for @notificationActionRunningBehind.
+  ///
+  /// In en, this message translates to:
+  /// **'Running Behind'**
+  String get notificationActionRunningBehind;
+
+  /// No description provided for @notificationSnoozedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Snoozed reminder for your task'**
+  String get notificationSnoozedBody;
 }
 
 class _AppLocalizationsDelegate

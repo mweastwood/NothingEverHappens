@@ -7,6 +7,7 @@ import 'package:nothing_ever_happens/logic/civil_day.dart';
 import 'package:nothing_ever_happens/logic/create_task_form_notifier.dart';
 import 'package:nothing_ever_happens/logic/day_plan_provider.dart';
 import 'package:nothing_ever_happens/logic/day_plan_solver.dart';
+import 'package:nothing_ever_happens/logic/notification_service.dart';
 import 'package:nothing_ever_happens/logic/relative_time.dart';
 import 'package:nothing_ever_happens/logic/task_instance.dart';
 import 'package:nothing_ever_happens/logic/task_repository.dart';
@@ -312,6 +313,159 @@ void main() {
         final dupState = CreateTaskFormState.initial(taskToDuplicate: original);
         expect(dupState.overbookPolicy, equals(OverbookPolicy.mustDo));
         expect(dupState.timeFlexibility, equals(TimeFlexibility.pinned));
+      },
+    );
+  });
+
+  group('Phase 2: computeRunningBehindPlan & notification resync', () {
+    test(
+      'computeRunningBehindPlan detects shifts against baseline and handles Low Energy',
+      () {
+        final settings = UserSettings(
+          hoursAvailable: 8.0,
+          planningBufferRatio: 0.0,
+          timeBlocks: const [
+            DailyTimeBlock(
+              id: 'sleep',
+              label: 'Sleep',
+              category: TimeBlockCategory.sleep,
+              startMinute: 22 * 60,
+              endMinute: 7 * 60,
+            ),
+            DailyTimeBlock(
+              id: 'work',
+              label: 'Work',
+              category: TimeBlockCategory.work,
+              daysOfWeek: DailyTimeBlock.weekdays,
+              startMinute: 9 * 60,
+              endMinute: 17 * 60,
+            ),
+            DailyTimeBlock(
+              id: 'fun',
+              label: 'Fun & Recharge',
+              category: TimeBlockCategory.fun,
+              startMinute: 19 * 60,
+              endMinute: 21 * 60,
+            ),
+          ],
+        );
+        final schedOpt = TaskSchedule(
+          id: 'S-opt',
+          title: 'Fold Laundry',
+          description: '',
+          estimatedDuration: const Duration(minutes: 30),
+          overbookPolicy: OverbookPolicy.punt,
+          schedules: [
+            OneOffSchedule(
+              id: 'R-opt',
+              date: monday,
+              startRelativeTime: const RelativeTime(hour: 7, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 22, minute: 0),
+            ),
+          ],
+        );
+        final instOpt = TaskInstance(
+          id: 'I-opt',
+          scheduleId: 'S-opt',
+          ruleId: 'R-opt',
+          title: 'Fold Laundry',
+          description: '',
+          scheduledDate: monday,
+          startRelativeTime: const RelativeTime(hour: 7, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 22, minute: 0),
+        );
+
+        // At 7:30 AM, +30m -> effectiveStart = 8:00 AM -> shifts 7:00 -> 8:00.
+        final shifted = computeRunningBehindPlan(
+          day: monday,
+          nowMinuteOfDay: 7 * 60 + 30,
+          delayMinutes: 30,
+          instances: [instOpt],
+          schedulesById: {'S-opt': schedOpt},
+          settings: settings,
+        );
+        expect(shifted.proposal.shifts, hasLength(1));
+        expect(shifted.proposal.shifts.first.previousStartMinute, equals(420));
+        expect(shifted.proposal.shifts.first.proposedStartMinute, equals(480));
+
+        // Low Energy clears optional punt task to tomorrow!
+        final lowEnergy = computeRunningBehindPlan(
+          day: monday,
+          nowMinuteOfDay: 7 * 60 + 30,
+          clearNonEssentials: true,
+          instances: [instOpt],
+          schedulesById: {'S-opt': schedOpt},
+          settings: settings,
+        );
+        expect(lowEnergy.proposal.punts, hasLength(1));
+        expect(
+          lowEnergy.proposal.punts.first.targetDay,
+          equals(monday.addDays(1)),
+        );
+      },
+    );
+
+    test(
+      'DayPlanApplier resyncs notifications on both applyChanges and undoChanges',
+      () async {
+        final mockRepo = MockTaskRepository();
+        when(mockRepo.saveTaskInstance(any)).thenAnswer((_) async {});
+        final notifService = LoggingNotificationService();
+
+        final schedule = TaskSchedule(
+          id: 'S-resync',
+          title: 'Dishes',
+          description: '',
+          schedules: [
+            OneOffSchedule(
+              id: 'R-resync',
+              date: monday,
+              startRelativeTime: const RelativeTime(hour: 17, minute: 0),
+              dueRelativeTime: const RelativeTime(hour: 22, minute: 0),
+              notificationRelativeTimes: const [
+                RelativeTime(hour: 17, minute: 0),
+              ],
+            ),
+          ],
+        );
+        final inst = TaskInstance(
+          id: 'I-resync',
+          scheduleId: 'S-resync',
+          ruleId: 'R-resync',
+          title: 'Dishes',
+          description: '',
+          scheduledDate: monday,
+          startRelativeTime: const RelativeTime(hour: 17, minute: 0),
+          dueRelativeTime: const RelativeTime(hour: 22, minute: 0),
+        );
+
+        final snapshots = await DayPlanApplier.applyChanges(
+          repository: mockRepo,
+          notificationService: notifService,
+          schedulesById: {'S-resync': schedule},
+          changes: [
+            DayPlanChange(
+              type: DayPlanChangeType.shift,
+              instance: inst,
+              sourceDay: monday,
+              previousStartMinute: 17 * 60,
+              proposedStartMinute: 18 * 60,
+              proposedEndMinute: 18 * 60 + 30,
+              reason: 'Shifted',
+            ),
+          ],
+        );
+
+        expect(notifService.scheduledTasks.containsKey('S-resync'), isTrue);
+
+        notifService.clear();
+        await DayPlanApplier.undoChanges(
+          repository: mockRepo,
+          previousSnapshots: snapshots,
+          notificationService: notifService,
+          schedulesById: {'S-resync': schedule},
+        );
+        expect(notifService.scheduledTasks.containsKey('S-resync'), isTrue);
       },
     );
   });

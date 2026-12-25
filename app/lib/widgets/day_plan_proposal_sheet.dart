@@ -6,9 +6,59 @@ import '../logic/auth_repository.dart';
 import '../logic/day_plan_provider.dart';
 import '../logic/day_plan_solver.dart';
 import '../logic/l10n_extension.dart';
+import '../logic/notification_service.dart';
 import '../logic/task_repository.dart';
+import '../logic/task_schedule.dart';
 import 'app_snackbar.dart';
 import 'time_blocks_editor_sheet.dart';
+
+/// Returns a localized user-facing explanation for a [DayPlanChange].
+String localizedDayPlanChangeReason(
+  BuildContext context,
+  DayPlanChange change,
+) {
+  final l10n = context.l10n;
+  switch (change.type) {
+    case DayPlanChangeType.punt:
+      final targetDay = change.targetDay;
+      final startMin = change.proposedStartMinute;
+      if (targetDay != null && startMin != null) {
+        final locale = Localizations.localeOf(context).toString();
+        final dayLabel = targetDay == change.sourceDay.addDays(1)
+            ? l10n.dayPlanTomorrow
+            : DateFormat.MMMEd(locale).format(targetDay.toDateTime());
+        final timeLabel = TimeBlockVisuals.formatMinute(context, startMin);
+        return l10n.dayPlanReasonPunt(dayLabel, timeLabel);
+      }
+      return change.reason;
+    case DayPlanChangeType.skip:
+      return l10n.dayPlanReasonSkip;
+    case DayPlanChangeType.borrowFun:
+      final startMin = change.proposedStartMinute;
+      final endMin = change.proposedEndMinute;
+      if (startMin != null && endMin != null && change.borrowedMinutes > 0) {
+        return l10n.dayPlanReasonBorrowFun(
+          change.borrowedMinutes,
+          change.borrowedBlockLabel ?? l10n.blockCategoryFun,
+          TimeBlockVisuals.formatMinute(context, startMin),
+          TimeBlockVisuals.formatMinute(context, endMin),
+        );
+      }
+      return change.reason;
+    case DayPlanChangeType.overbookedConflict:
+      return l10n.dayPlanReasonConflict;
+    case DayPlanChangeType.shift:
+      final prevMin = change.previousStartMinute;
+      final nextMin = change.proposedStartMinute;
+      if (prevMin != null && nextMin != null) {
+        return l10n.dayPlanReasonShift(
+          TimeBlockVisuals.formatMinute(context, prevMin),
+          TimeBlockVisuals.formatMinute(context, nextMin),
+        );
+      }
+      return change.reason;
+  }
+}
 
 /// Confirm-first bottom sheet displaying proposed schedule adjustments
 /// (soft-Fun borrows, punts to future days, routine skips, and unsolvable
@@ -54,41 +104,8 @@ class _DayPlanProposalSheetState extends ConsumerState<DayPlanProposalSheet> {
     _selectedIds = {for (final c in _actionableChanges) c.id};
   }
 
-  String _localizedReason(BuildContext context, DayPlanChange change) {
-    final l10n = context.l10n;
-    switch (change.type) {
-      case DayPlanChangeType.punt:
-        final targetDay = change.targetDay;
-        final startMin = change.proposedStartMinute;
-        if (targetDay != null && startMin != null) {
-          final locale = Localizations.localeOf(context).toString();
-          final dayLabel = targetDay == change.sourceDay.addDays(1)
-              ? l10n.dayPlanTomorrow
-              : DateFormat.MMMEd(locale).format(targetDay.toDateTime());
-          final timeLabel = TimeBlockVisuals.formatMinute(context, startMin);
-          return l10n.dayPlanReasonPunt(dayLabel, timeLabel);
-        }
-        return change.reason;
-      case DayPlanChangeType.skip:
-        return l10n.dayPlanReasonSkip;
-      case DayPlanChangeType.borrowFun:
-        final startMin = change.proposedStartMinute;
-        final endMin = change.proposedEndMinute;
-        if (startMin != null && endMin != null && change.borrowedMinutes > 0) {
-          return l10n.dayPlanReasonBorrowFun(
-            change.borrowedMinutes,
-            change.borrowedBlockLabel ?? l10n.blockCategoryFun,
-            TimeBlockVisuals.formatMinute(context, startMin),
-            TimeBlockVisuals.formatMinute(context, endMin),
-          );
-        }
-        return change.reason;
-      case DayPlanChangeType.overbookedConflict:
-        return l10n.dayPlanReasonConflict;
-      case DayPlanChangeType.shift:
-        return change.reason;
-    }
-  }
+  String _localizedReason(BuildContext context, DayPlanChange change) =>
+      localizedDayPlanChangeReason(context, change);
 
   void _dismiss() {
     ref
@@ -101,6 +118,15 @@ class _DayPlanProposalSheetState extends ConsumerState<DayPlanProposalSheet> {
     final repo = ref.read(taskRepositoryProvider);
     if (repo == null) return;
     final userId = ref.read(authStateProvider).value?.uid;
+    final schedules = ref.read(taskSchedulesProvider).value ?? const [];
+    final schedulesById = <String, TaskSchedule>{
+      for (final s in schedules) s.id: s,
+    };
+    NotificationService? notificationService;
+    try {
+      notificationService = ref.read(notificationServiceProvider);
+    } catch (_) {}
+
     final toApply = _actionableChanges
         .where((c) => _selectedIds.contains(c.id))
         .toList();
@@ -114,6 +140,8 @@ class _DayPlanProposalSheetState extends ConsumerState<DayPlanProposalSheet> {
       final snapshots = await DayPlanApplier.applyChanges(
         repository: repo,
         changes: toApply,
+        notificationService: notificationService,
+        schedulesById: schedulesById,
         userId: userId,
       );
       if (!mounted) return;
@@ -130,6 +158,8 @@ class _DayPlanProposalSheetState extends ConsumerState<DayPlanProposalSheet> {
                 await DayPlanApplier.undoChanges(
                   repository: repo,
                   previousSnapshots: snapshots,
+                  notificationService: notificationService,
+                  schedulesById: schedulesById,
                   userId: userId,
                 );
                 messenger.showSnackBar(
