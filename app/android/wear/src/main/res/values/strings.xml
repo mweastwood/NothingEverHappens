@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_label">Today\'s Plan</string>
+    <string name="tile_description">Glanceable smart day plan, 1-tap completions, +30m replan, and partner help.</string>
+    <string name="sign_in_title">Nothing Ever Happens</string>
+    <string name="sign_in_subtitle">Sign in on your watch for direct Wi-Fi &amp; LTE sync.</string>
+    <string name="sign_in_button">Sign in with Google</string>
+    <string name="sign_out_button">Sign out</string>
+    <string name="refresh_button">Refresh Now</string>
+    <string name="running_behind_button">+30m Behind</string>
+    <string name="ask_partner_button">Ask Partner</string>
+    <string name="confirm_replan_button">Confirm Changes</string>
+    <string name="cancel_button">Cancel</string>
+    <string name="partner_help_channel_name">Partner Help</string>
+    <string name="partner_help_channel_desc">Incoming partner help requests and handoff updates.</string>
+</resources>

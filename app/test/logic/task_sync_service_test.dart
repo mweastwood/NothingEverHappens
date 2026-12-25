@@ -3322,7 +3322,21 @@ void main() {
               .collection('instances')
               .doc('I-slot-spawned-dup')
               .set(remoteDuplicate.toFirestore());
-          await pumpEventQueue();
+          await pumpUntil(() async {
+            final current = localDataSource
+                .getInstances()
+                .where((i) => i.scheduleId == 'S-slot-dup')
+                .toList();
+            final dupSnap = await firestore
+                .collection('users')
+                .doc('user1')
+                .collection('instances')
+                .doc('I-slot-spawned-dup')
+                .get();
+            return current.length == 1 &&
+                current.first.id == 'I-slot-completed' &&
+                !dupSnap.exists;
+          });
 
           final instances = localDataSource
               .getInstances()

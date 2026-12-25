@@ -13,6 +13,8 @@ class _TestHttpRequest implements HttpRequest {
   @override
   final Map<String, dynamic> headers;
   @override
+  Map<String, dynamic> get query => const {};
+  @override
   final dynamic body;
 
   _TestHttpRequest({

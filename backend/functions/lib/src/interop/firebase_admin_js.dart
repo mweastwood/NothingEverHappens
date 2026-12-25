@@ -121,7 +121,10 @@ FirestoreDatabase getFirebaseAdminDb([dynamic jsDb]) {
   return JsFirestoreDatabase(_dbInstance!, _firestoreModule);
 }
 
-AuthService getFirebaseAdminAuth() {
+AuthService getFirebaseAdminAuth([dynamic jsAuth]) {
+  if (jsAuth != null) {
+    return JsAuthService(jsAuth);
+  }
   initializeFirebaseAdmin();
   if (_authInstance == null) {
     if (_authModule.hasProperty('getAuth')) {

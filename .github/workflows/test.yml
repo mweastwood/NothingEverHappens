@@ -151,4 +151,43 @@ jobs:
       - name: Run Python unit tests
         run: python3 -m unittest discover -s bin -p "test_*.py"
 
+  test-wear:
+    name: Wear OS Tests (Android/Kotlin)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      - name: Install Flutter dependencies and generate Android local.properties
+        working-directory: ./app
+        run: |
+          flutter pub get
+          cat <<EOF > android/local.properties
+          flutter.sdk=$FLUTTER_ROOT
+          sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          flutter.buildMode=debug
+          flutter.versionName=1.0.0
+          flutter.versionCode=1
+          EOF
+
+      - name: Run Wear OS unit tests and build dev/prod debug APKs
+        working-directory: ./app/android
+        run: gradle :wear:testDevDebugUnitTest :wear:assembleDevDebug :wear:assembleProdDebug
+
+
 

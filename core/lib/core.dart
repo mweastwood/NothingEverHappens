@@ -26,6 +26,7 @@ export 'src/models/first_day_of_week.dart';
 export 'src/models/task_label.dart';
 export 'src/models/app_logger.dart';
 export 'src/models/partner_help_request.dart';
+export 'src/models/day_plan_tile_snapshot.dart';
 
 // Logic
 export 'src/logic/scheduler_engine.dart';

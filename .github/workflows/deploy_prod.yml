@@ -183,6 +183,83 @@ jobs:
           track: internal
           status: completed
 
+  deploy_prod_google_play_wear:
+    name: Deploy Wear OS AppBundle (Google Play Wear Track)
+    runs-on: ubuntu-latest
+    needs: [deploy_prod_backend]
+
+    defaults:
+      run:
+        working-directory: ./app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse Version from Git Tag
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          IFS='.' read -r -a parts <<< "$VERSION"
+          major="${parts[0]:-0}"
+          minor="${parts[1]:-0}"
+          patch="${parts[2]:-0}"
+          major=$(echo "$major" | grep -oE '^[0-9]+' || echo 0)
+          minor=$(echo "$minor" | grep -oE '^[0-9]+' || echo 0)
+          patch=$(echo "$patch" | grep -oE '^[0-9]+' || echo 0)
+          VERSION_CODE=$((major * 1000000 + minor * 10000 + patch))
+          WEAR_VERSION_CODE=$((VERSION_CODE + 500000000))
+          VERSION_NAME="${major}.${minor}.${patch}"
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
+          echo "WEAR_VERSION_CODE=$WEAR_VERSION_CODE" >> $GITHUB_ENV
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      - name: Install Flutter dependencies and generate Android local.properties
+        run: |
+          flutter pub get
+          cat <<EOF > android/local.properties
+          flutter.sdk=$FLUTTER_ROOT
+          sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          flutter.buildMode=release
+          flutter.versionName=$VERSION_NAME
+          flutter.versionCode=$WEAR_VERSION_CODE
+          EOF
+
+      - name: Decode Android Keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/release.keystore
+
+      - name: Build Wear OS AppBundle
+        working-directory: ./app/android
+        run: gradle :wear:bundleProdRelease -PwearVersionCode=$WEAR_VERSION_CODE -PwearVersionName=$VERSION_NAME
+        env:
+          ANDROID_KEYSTORE_PATH: "${{ github.workspace }}/app/android/app/release.keystore"
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+      - name: Upload to Google Play (Wear OS Internal Track)
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_NOTHING_EVER_HAPPENS_PROD }}
+          packageName: "com.mweastwood.nothing_ever_happens"
+          releaseFiles: app/build/wear/outputs/bundle/prodRelease/wear-prod-release.aab
+          track: wear:internal
+          status: completed
+
   deploy_prod_backend:
     name: Deploy Backend (Firestore Rules, Indexes & Cloud Functions)
     runs-on: ubuntu-latest

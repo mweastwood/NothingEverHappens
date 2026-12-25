@@ -7,7 +7,7 @@ FirestoreDatabase getFirebaseAdminDb([dynamic jsDb]) {
   );
 }
 
-AuthService getFirebaseAdminAuth() {
+AuthService getFirebaseAdminAuth([dynamic jsAuth]) {
   throw UnsupportedError(
     'Firebase Admin JS is only available when compiled to JS.',
   );
