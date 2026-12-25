@@ -139,7 +139,9 @@ class SchedulerOccurrenceProjector {
       (inst) =>
           isInstanceForRule(inst, rule, task) &&
           inst.id != completedInstance.id &&
-          inst.scheduledDate == completedInstance.scheduledDate &&
+          inst.ruleSlotDate == completedInstance.ruleSlotDate &&
+          inst.workflowPayload?.stage !=
+              completedInstance.workflowPayload?.stage &&
           inst.status == TaskStatus.pending,
     );
     if (hasPendingSiblingStageOnSameDate) return null;
@@ -188,21 +190,21 @@ class SchedulerOccurrenceProjector {
                 inst.status == TaskStatus.pending,
           )
           .toList()
-        ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+        ..sort((a, b) => b.ruleSlotDate.compareTo(a.ruleSlotDate));
 
       final baseDate = (ruleInstances.isNotEmpty &&
-              ruleInstances.first.scheduledDate.isAfter(
-                completedInstance.scheduledDate,
+              ruleInstances.first.ruleSlotDate.isAfter(
+                completedInstance.ruleSlotDate,
               ))
-          ? ruleInstances.first.scheduledDate
-          : completedInstance.scheduledDate;
+          ? ruleInstances.first.ruleSlotDate
+          : completedInstance.ruleSlotDate;
 
       final nextDate = rule.nextOccurrenceAfter(baseDate);
       if (nextDate != null) {
         final alreadyExists = taskInstances.any(
           (inst) =>
               isInstanceForRule(inst, rule, task) &&
-              inst.scheduledDate == nextDate,
+              inst.ruleSlotDate == nextDate,
         );
         if (alreadyExists) return null;
 
@@ -233,7 +235,9 @@ class SchedulerOccurrenceProjector {
       (inst) =>
           isInstanceForRule(inst, rule, task) &&
           inst.id != completedInstance.id &&
-          inst.scheduledDate == completedInstance.scheduledDate &&
+          inst.ruleSlotDate == completedInstance.ruleSlotDate &&
+          inst.workflowPayload?.stage !=
+              completedInstance.workflowPayload?.stage &&
           inst.status == TaskStatus.pending,
     );
     if (hasPendingSiblingStageOnSameDate) return null;
@@ -246,14 +250,15 @@ class SchedulerOccurrenceProjector {
               isInstanceForRule(inst, rule, task) &&
               inst.id != completedInstance.id &&
               inst.status == TaskStatus.pending &&
-              inst.scheduledDate != completedInstance.scheduledDate &&
+              inst.ruleSlotDate != completedInstance.ruleSlotDate &&
               (isCompletionRelative ||
-                  inst.scheduledDate.isAfter(
-                    completedInstance.scheduledDate,
-                  )),
+                  (inst.originalScheduledDate == null &&
+                      inst.ruleSlotDate.isAfter(
+                        completedInstance.ruleSlotDate,
+                      ))),
         )
         .toList()
-      ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+      ..sort((a, b) => b.ruleSlotDate.compareTo(a.ruleSlotDate));
     if (ruleInstances.isNotEmpty) {
       return ruleInstances.first.id;
     }

@@ -356,7 +356,8 @@ class CalendarDayCellSlot extends StatelessWidget {
     final tasks = dayTaskMap[civilDay] ?? const [];
     final theme = Theme.of(context);
     final capacityHours =
-        userSettings?.getCapacityForDate(civilDay.toDateTime()) ?? 4.0;
+        userSettings?.getEffectiveCapacityHoursForDate(civilDay.toDateTime()) ??
+        4.0;
     final workload = CalendarDayWorkload.fromTasks(
       tasks,
       capacityHours: capacityHours,

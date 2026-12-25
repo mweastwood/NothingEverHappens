@@ -49,14 +49,10 @@ class _EditCapacitySheetState extends ConsumerState<EditCapacitySheet> {
   void initState() {
     super.initState();
     final date = widget.date;
-    final dateStr =
-        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     final weekdayStr = date.weekday.toString();
 
     final double currentCapacity = widget.isOverride
-        ? (widget.settings.dailyCapacityOverrides?[dateStr] ??
-              widget.settings.defaultDailyCapacity?[weekdayStr] ??
-              widget.settings.hoursAvailable)
+        ? widget.settings.getEffectiveCapacityHoursForDate(date)
         : (widget.settings.defaultDailyCapacity?[weekdayStr] ??
               widget.settings.hoursAvailable);
 

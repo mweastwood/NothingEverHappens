@@ -21,7 +21,9 @@ export 'package:core/core.dart'
         MealWorkflowConfig,
         ShoppingItemPayload,
         WorkflowInstancePayload,
-        FamilyCompletionMode;
+        FamilyCompletionMode,
+        OverbookPolicy,
+        TimeFlexibility;
 
 export 'daily_occurrence_time.dart';
 export 'scheduling_policy.dart';

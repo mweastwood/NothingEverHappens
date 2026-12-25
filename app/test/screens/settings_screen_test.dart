@@ -190,6 +190,12 @@ void main() {
     await tester.pumpAndSettle();
 
     final saveButtonFinder = find.byKey(const Key('save_settings_button'));
+    await tester.scrollUntilVisible(
+      saveButtonFinder,
+      200.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(saveButtonFinder);
     await tester.pumpAndSettle();
 
@@ -482,6 +488,12 @@ void main() {
       final resetButtonFinder = find.byKey(
         const Key('reset_local_data_button'),
       );
+      await tester.scrollUntilVisible(
+        resetButtonFinder,
+        200.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(resetButtonFinder);
       await tester.pumpAndSettle();
 

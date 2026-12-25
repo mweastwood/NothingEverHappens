@@ -131,24 +131,31 @@ class SchedulerMissedPolicyEvaluator {
     final latestToday = context.latestToday;
     final task = context.task;
     bool hasNewSkipped = false;
-    final startedDates = targetDates.where((d) {
-      if (d.isAfter(latestToday)) return false;
+    final startedScheduledDates = <CivilDay>[];
+    for (final d in targetDates) {
       final inst = workingInstances[d]!;
-      if (_isOriginalResolved(inst, canonicalInstances)) return false;
-      final start = context.referenceToLatest(inst.startRelativeTime, d);
-      return !now.isBefore(start);
-    }).toList();
+      if (_isOriginalResolved(inst, canonicalInstances)) continue;
+      if (inst.scheduledDate.isAfter(latestToday)) continue;
+      final start = context.referenceToLatest(
+        inst.startRelativeTime,
+        inst.scheduledDate,
+      );
+      if (!now.isBefore(start)) {
+        startedScheduledDates.add(inst.scheduledDate);
+      }
+    }
 
-    final CivilDay? latestStartedDate = startedDates.isEmpty
+    final CivilDay? latestStartedDate = startedScheduledDates.isEmpty
         ? null
-        : startedDates.reduce((a, b) => a.isAfter(b) ? a : b);
+        : startedScheduledDates.reduce((a, b) => a.isAfter(b) ? a : b);
 
     for (final date in targetDates) {
       final inst = workingInstances[date]!;
       if (_isOriginalResolved(inst, canonicalInstances)) continue;
 
       final TaskStatus nextStatus;
-      if (latestStartedDate == null || date.compareTo(latestStartedDate) >= 0) {
+      if (latestStartedDate == null ||
+          inst.scheduledDate.compareTo(latestStartedDate) >= 0) {
         nextStatus = TaskStatus.pending;
       } else {
         nextStatus = TaskStatus.skipped;
@@ -160,7 +167,7 @@ class SchedulerMissedPolicyEvaluator {
         context: context,
         statusReason: InstanceStatusReason.schedulerPreferNewer.value,
         logMessage:
-            'preferNewer: older instance skipped for "${task.title}" ($date in favor of $latestStartedDate)',
+            'preferNewer: older instance skipped for "${task.title}" (${inst.scheduledDate} in favor of $latestStartedDate)',
       )) {
         hasNewSkipped = true;
       }
@@ -179,28 +186,37 @@ class SchedulerMissedPolicyEvaluator {
     final latestToday = context.latestToday;
     final task = context.task;
     bool hasNewSkipped = false;
-    final startedDates = targetDates.where((d) {
-      if (d.isAfter(today)) return false;
+    final startedScheduledDates = <CivilDay>[];
+    for (final d in targetDates) {
       final inst = workingInstances[d]!;
-      if (_isOriginalResolved(inst, canonicalInstances)) return false;
-      final start = context.referenceToEarliest(inst.startRelativeTime, d);
-      return !now.isBefore(start);
-    }).toList();
+      if (_isOriginalResolved(inst, canonicalInstances)) continue;
+      if (inst.scheduledDate.isAfter(today)) continue;
+      final start = context.referenceToEarliest(
+        inst.startRelativeTime,
+        inst.scheduledDate,
+      );
+      if (!now.isBefore(start)) {
+        startedScheduledDates.add(inst.scheduledDate);
+      }
+    }
 
-    final CivilDay? earliestStartedDate = startedDates.isEmpty
+    final CivilDay? earliestStartedDate = startedScheduledDates.isEmpty
         ? null
-        : startedDates.reduce((a, b) => a.isBefore(b) ? a : b);
+        : startedScheduledDates.reduce((a, b) => a.isBefore(b) ? a : b);
 
     for (final date in targetDates) {
       final inst = workingInstances[date]!;
       if (_isOriginalResolved(inst, canonicalInstances)) continue;
 
       final TaskStatus nextStatus;
-      if (date == earliestStartedDate) {
+      if (inst.scheduledDate == earliestStartedDate) {
         nextStatus = TaskStatus.pending;
-      } else if (!date.isAfter(latestToday) &&
+      } else if (!inst.scheduledDate.isAfter(latestToday) &&
           !now.isBefore(
-            context.referenceToLatest(inst.startRelativeTime, date),
+            context.referenceToLatest(
+              inst.startRelativeTime,
+              inst.scheduledDate,
+            ),
           )) {
         nextStatus = TaskStatus.skipped;
       } else {
@@ -213,7 +229,7 @@ class SchedulerMissedPolicyEvaluator {
         context: context,
         statusReason: InstanceStatusReason.schedulerPreferOlder.value,
         logMessage:
-            'preferOlder: subsequent instance skipped for "${task.title}" ($date, keeping $earliestStartedDate active)',
+            'preferOlder: subsequent instance skipped for "${task.title}" (${inst.scheduledDate}, keeping $earliestStartedDate active)',
       )) {
         hasNewSkipped = true;
       }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../logic/app_clock.dart';
 import '../logic/app_logger.dart';
 import '../logic/app_state_exporter.dart';
 import '../logic/error_handler.dart';
@@ -11,6 +12,7 @@ import '../logic/user_settings.dart';
 import '../logic/user_settings_repository.dart';
 import '../widgets/debug_state_share_helper.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/time_blocks_editor_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -219,6 +221,119 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             }
                             return null;
                           },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  key: const Key('protected_time_blocks_card'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.event_available_outlined,
+                              size: 28,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                context.l10n.protectedBlocksSectionTitle,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          context.l10n.protectedBlocksSectionHelper,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                        const SizedBox(height: 8),
+                        Builder(
+                          builder: (context) {
+                            final activeBlocks =
+                                settings.timeBlocks
+                                    ?.where((b) => b.enabled)
+                                    .toList() ??
+                                const [];
+                            final usableHours = settings
+                                .getEffectiveCapacityHoursForDate(AppClock.now)
+                                .toStringAsFixed(1);
+                            final bufferPercent =
+                                (settings.planningBufferRatio * 100).round();
+                            return Text(
+                              activeBlocks.isEmpty
+                                  ? context.l10n.protectedBlocksNotConfigured(
+                                      usableHours,
+                                    )
+                                  : context.l10n.protectedBlocksActiveSummary(
+                                      activeBlocks.length,
+                                      usableHours,
+                                      bufferPercent,
+                                    ),
+                              key: const Key('protected_time_blocks_summary'),
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              key: const Key('configure_time_blocks_button'),
+                              onPressed: () => TimeBlocksEditorSheet.show(
+                                context,
+                                settings: settings,
+                              ),
+                              icon: const Icon(Icons.tune, size: 18),
+                              label: Text(
+                                context.l10n.configureTimeBlocksButton,
+                              ),
+                            ),
+                            if (!settings.hasConfiguredTimeBlocks)
+                              OutlinedButton.icon(
+                                key: const Key('quick_starter_schedule_button'),
+                                onPressed: () async {
+                                  await settingsRepository.updateSettings(
+                                    settings.copyWith(
+                                      timeBlocks:
+                                          DailyTimeBlock.defaultBlocks(),
+                                    ),
+                                  );
+                                  if (context.mounted) {
+                                    AppSnackBar.show(
+                                      context,
+                                      content: Text(
+                                        context.l10n.settingsSavedSuccessfully,
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.auto_fix_high, size: 18),
+                                label: Text(
+                                  context.l10n.useStarterScheduleButton,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),

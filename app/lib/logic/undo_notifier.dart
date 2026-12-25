@@ -95,6 +95,10 @@ class UndoEditTaskScheduleAction extends UndoableAction {
         if (previousSchedule.skipIfNoCapacity !=
             currentSchedule.skipIfNoCapacity)
           'skipIfNoCapacity': previousSchedule.skipIfNoCapacity,
+        if (previousSchedule.overbookPolicy != currentSchedule.overbookPolicy)
+          'overbookPolicy': previousSchedule.overbookPolicy?.toJson(),
+        if (previousSchedule.timeFlexibility != currentSchedule.timeFlexibility)
+          'timeFlexibility': previousSchedule.timeFlexibility?.toJson(),
         if (previousSchedule.workflowType != currentSchedule.workflowType)
           'workflowType': previousSchedule.workflowType,
         if (!_deepEquals.equals(

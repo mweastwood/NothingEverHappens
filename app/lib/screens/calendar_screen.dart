@@ -399,6 +399,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               schedules: schedules,
               currentUserId: currentUserId,
               today: today,
+              userSettings: userSettings,
               monthTaskCache: monthCache,
             ),
         ],

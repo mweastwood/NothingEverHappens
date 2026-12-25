@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'calendar_day_task.dart';
+import 'day_plan_solver.dart';
 import 'timeline_placement_calculator.dart';
 
 /// Positioned layout geometry for a task rendered on the daily timeline.
@@ -89,16 +90,80 @@ abstract final class CalendarTimelineLayoutEngine {
 
   static List<TimelineLayoutItem> layoutTasks(
     List<CalendarDayTask> tasks,
-    double availableWidth,
-  ) {
+    double availableWidth, {
+    Map<String, DayPlanSlot>? plannedSlotsByInstanceId,
+  }) {
     if (tasks.isEmpty) return const [];
 
-    final placements = TimelinePlacementCalculator.computePlacements(
-      tasks,
-      getStartMinute: getStartMinute,
-      getDueMinute: getDueMinute,
-      getDurationMinutes: getEstimatedDurationMinutes,
-    );
+    final List<TaskTimePlacement> placements;
+    final hasAnyPlannedSlot =
+        (plannedSlotsByInstanceId != null &&
+            plannedSlotsByInstanceId.isNotEmpty) ||
+        tasks.any(
+          (t) =>
+              t.instance?.plannedStartMinute != null &&
+              t.instance?.plannedEndMinute != null,
+        );
+
+    if (hasAnyPlannedSlot) {
+      final fallbackTasks = <CalendarDayTask>[];
+      final directPlacements = <TaskTimePlacement>[];
+
+      for (final task in tasks) {
+        final inst = task.instance;
+        final solverSlot = (inst != null && plannedSlotsByInstanceId != null)
+            ? plannedSlotsByInstanceId[inst.id]
+            : null;
+        if (solverSlot != null) {
+          directPlacements.add(
+            TaskTimePlacement(
+              task: task,
+              startMinute: getStartMinute(task),
+              dueMinute: getDueMinute(task),
+              duration: solverSlot.durationMinutes,
+              placedStart: solverSlot.startMinute,
+              placedEnd: solverSlot.endMinute,
+            ),
+          );
+        } else if (inst?.plannedStartMinute != null &&
+            inst?.plannedEndMinute != null &&
+            inst!.plannedEndMinute! > inst.plannedStartMinute!) {
+          final start = inst.plannedStartMinute!;
+          final end = inst.plannedEndMinute!;
+          directPlacements.add(
+            TaskTimePlacement(
+              task: task,
+              startMinute: getStartMinute(task),
+              dueMinute: getDueMinute(task),
+              duration: end - start,
+              placedStart: start,
+              placedEnd: end,
+            ),
+          );
+        } else {
+          fallbackTasks.add(task);
+        }
+      }
+
+      if (fallbackTasks.isNotEmpty) {
+        directPlacements.addAll(
+          TimelinePlacementCalculator.computePlacements(
+            fallbackTasks,
+            getStartMinute: getStartMinute,
+            getDueMinute: getDueMinute,
+            getDurationMinutes: getEstimatedDurationMinutes,
+          ),
+        );
+      }
+      placements = directPlacements;
+    } else {
+      placements = TimelinePlacementCalculator.computePlacements(
+        tasks,
+        getStartMinute: getStartMinute,
+        getDueMinute: getDueMinute,
+        getDurationMinutes: getEstimatedDurationMinutes,
+      );
+    }
 
     // Sort by placed start minute, then placed duration descending
     final sortedPlacements = List<TaskTimePlacement>.from(placements)

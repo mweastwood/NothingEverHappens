@@ -9,6 +9,7 @@ import 'scheduling_policy.dart';
 import 'missed_occurrence_policy.dart';
 import 'task_workflow.dart';
 import 'family_task_completion_mode.dart';
+import 'planning_policy.dart';
 
 export 'task_priority.dart';
 export 'task_schedule_rule.dart';
@@ -16,6 +17,7 @@ export 'scheduling_policy.dart';
 export 'missed_occurrence_policy.dart';
 export 'task_workflow.dart';
 export 'family_task_completion_mode.dart';
+export 'planning_policy.dart';
 
 /// Result of a task update operation.
 typedef TaskModification = ({
@@ -102,6 +104,15 @@ class TaskSchedule {
   /// Whether this task should be skipped if daily capacity is exceeded.
   final bool skipIfNoCapacity;
 
+  /// Explicit planner policy when a day is overbooked. When `null`, inferred
+  /// from [skipIfNoCapacity] and [priority] via [effectiveOverbookPolicy].
+  final OverbookPolicy? overbookPolicy;
+
+  /// Explicit time-of-day flexibility for [DayPlanSolver]. When `null`,
+  /// inferred from the task's availability window vs. estimated duration via
+  /// [effectiveTimeFlexibility].
+  final TimeFlexibility? timeFlexibility;
+
   /// Whether this document has pending local writes that have not yet synced to Firestore server.
   final bool hasPendingWrites;
 
@@ -113,6 +124,37 @@ class TaskSchedule {
 
   /// Optional label IDs associated with this task.
   final List<String> labelIds;
+
+  /// Resolved overbooking behavior for [DayPlanSolver].
+  OverbookPolicy get effectiveOverbookPolicy {
+    if (overbookPolicy != null) return overbookPolicy!;
+    if (skipIfNoCapacity) return OverbookPolicy.skip;
+    if (priority == TaskPriority.high) return OverbookPolicy.mustDo;
+    return OverbookPolicy.punt;
+  }
+
+  /// Resolved time-of-day flexibility for [DayPlanSolver].
+  TimeFlexibility get effectiveTimeFlexibility {
+    if (timeFlexibility != null) return timeFlexibility!;
+    if (schedules.isEmpty) return TimeFlexibility.windowed;
+    final idx =
+        activeOccurrenceIndex >= 0 && activeOccurrenceIndex < schedules.length
+            ? activeOccurrenceIndex
+            : 0;
+    final rule = schedules[idx];
+    final startMin = rule.startRelativeTime.dayOffset * 1440 +
+        rule.startRelativeTime.hour * 60 +
+        rule.startRelativeTime.minute;
+    final dueMin = rule.dueRelativeTime.dayOffset * 1440 +
+        rule.dueRelativeTime.hour * 60 +
+        rule.dueRelativeTime.minute;
+    final windowMinutes = dueMin - startMin;
+    final durationMinutes = estimatedDuration?.inMinutes ?? 30;
+    if (windowMinutes >= 0 && windowMinutes <= durationMinutes) {
+      return TimeFlexibility.pinned;
+    }
+    return TimeFlexibility.windowed;
+  }
 
   int get futureInstancesCount {
     if (schedules.isEmpty) {
@@ -151,6 +193,8 @@ class TaskSchedule {
     MissedOccurrencePolicy? missedOccurrencePolicy,
     MissedPolicy? missedPolicy,
     this.skipIfNoCapacity = false,
+    this.overbookPolicy,
+    this.timeFlexibility,
     this.hasPendingWrites = false,
     this.isFromCache = false,
     DateTime? updatedAt,
@@ -261,6 +305,12 @@ class TaskSchedule {
 
     final labelIdsRaw = data['labelIds'] as List<dynamic>? ?? [];
     final labelIds = labelIdsRaw.map((e) => e.toString()).toList();
+    final overbookPolicy = OverbookPolicy.tryParse(
+      data['overbookPolicy'] as String?,
+    );
+    final timeFlexibility = TimeFlexibility.tryParse(
+      data['timeFlexibility'] as String?,
+    );
 
     return TaskSchedule(
       id: resolvedId,
@@ -284,6 +334,8 @@ class TaskSchedule {
       workflowType: workflowType,
       mealWorkflowConfig: mealWorkflowConfig,
       skipIfNoCapacity: skipIfNoCapacity,
+      overbookPolicy: overbookPolicy,
+      timeFlexibility: timeFlexibility,
       hasPendingWrites: hasPendingWrites,
       isFromCache: isFromCache,
       updatedAt: updatedAt,
@@ -329,6 +381,8 @@ class TaskSchedule {
         'mealWorkflowConfig': mealWorkflowConfig!.toJson(),
       'futureInstancesCount': futureInstancesCount,
       'skipIfNoCapacity': skipIfNoCapacity,
+      if (overbookPolicy != null) 'overbookPolicy': overbookPolicy!.toJson(),
+      if (timeFlexibility != null) 'timeFlexibility': timeFlexibility!.toJson(),
       'updatedAt': updatedAt,
       'labelIds': labelIds,
     };
@@ -356,9 +410,17 @@ class TaskSchedule {
     SchedulingPolicy? newSchedulingPolicy,
     MissedOccurrencePolicy? newMissedOccurrencePolicy,
     bool? newSkipIfNoCapacity,
+    OverbookPolicy? newOverbookPolicy,
+    bool clearOverbookPolicy = false,
+    TimeFlexibility? newTimeFlexibility,
+    bool clearTimeFlexibility = false,
     List<String>? newLabelIds,
   }) {
     final resolvedSkip = newSkipIfNoCapacity ?? skipIfNoCapacity;
+    final resolvedOverbookPolicy =
+        clearOverbookPolicy ? null : (newOverbookPolicy ?? overbookPolicy);
+    final resolvedTimeFlexibility =
+        clearTimeFlexibility ? null : (newTimeFlexibility ?? timeFlexibility);
     final resolvedFamilyCompletionMode =
         newFamilyCompletionMode ?? familyCompletionMode;
     final resolvedSchedules = _normalizeSchedules(
@@ -396,6 +458,10 @@ class TaskSchedule {
       mealWorkflowConfig: newMealWorkflowConfig,
       clearMealWorkflowConfig: newMealWorkflowConfig == null,
       skipIfNoCapacity: resolvedSkip,
+      overbookPolicy: resolvedOverbookPolicy,
+      clearOverbookPolicy: clearOverbookPolicy,
+      timeFlexibility: resolvedTimeFlexibility,
+      clearTimeFlexibility: clearTimeFlexibility,
       labelIds: newLabelIds,
     );
 
@@ -481,6 +547,14 @@ class TaskSchedule {
       changes['skipIfNoCapacity'] = resolvedSkip;
     }
 
+    if (resolvedOverbookPolicy != overbookPolicy) {
+      changes['overbookPolicy'] = resolvedOverbookPolicy?.toJson();
+    }
+
+    if (resolvedTimeFlexibility != timeFlexibility) {
+      changes['timeFlexibility'] = resolvedTimeFlexibility?.toJson();
+    }
+
     if (newLabelIds != null &&
         !const ListEquality<String>().equals(newLabelIds, labelIds)) {
       changes['labelIds'] = newLabelIds;
@@ -518,6 +592,10 @@ class TaskSchedule {
     SchedulingPolicy? schedulingPolicy,
     MissedOccurrencePolicy? missedOccurrencePolicy,
     bool? skipIfNoCapacity,
+    OverbookPolicy? overbookPolicy,
+    bool clearOverbookPolicy = false,
+    TimeFlexibility? timeFlexibility,
+    bool clearTimeFlexibility = false,
     bool? hasPendingWrites,
     bool? isFromCache,
     DateTime? updatedAt,
@@ -562,6 +640,11 @@ class TaskSchedule {
           ? null
           : (mealWorkflowConfig ?? this.mealWorkflowConfig),
       skipIfNoCapacity: skipIfNoCapacity ?? this.skipIfNoCapacity,
+      overbookPolicy:
+          clearOverbookPolicy ? null : (overbookPolicy ?? this.overbookPolicy),
+      timeFlexibility: clearTimeFlexibility
+          ? null
+          : (timeFlexibility ?? this.timeFlexibility),
       hasPendingWrites: hasPendingWrites ?? this.hasPendingWrites,
       isFromCache: isFromCache ?? this.isFromCache,
       updatedAt: updatedAt ?? this.updatedAt,

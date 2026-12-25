@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../logic/l10n_extension.dart';
-import '../../logic/task_priority.dart';
+import '../../logic/task_schedule.dart';
 import '../standard_choice_chip.dart';
 
 /// Section widget for task effort duration, priority selection, and capacity settings in CreateTaskScreen.
@@ -11,6 +11,10 @@ class TaskEffortAndPrioritySection extends StatelessWidget {
   final ValueChanged<TaskPriority>? onPriorityChanged;
   final bool skipIfNoCapacity;
   final ValueChanged<bool>? onSkipIfNoCapacityChanged;
+  final OverbookPolicy? overbookPolicy;
+  final ValueChanged<OverbookPolicy?>? onOverbookPolicyChanged;
+  final TimeFlexibility? timeFlexibility;
+  final ValueChanged<TimeFlexibility?>? onTimeFlexibilityChanged;
   final bool readOnly;
   final bool isWide;
 
@@ -21,6 +25,10 @@ class TaskEffortAndPrioritySection extends StatelessWidget {
     this.onPriorityChanged,
     required this.skipIfNoCapacity,
     this.onSkipIfNoCapacityChanged,
+    this.overbookPolicy,
+    this.onOverbookPolicyChanged,
+    this.timeFlexibility,
+    this.onTimeFlexibilityChanged,
     this.readOnly = false,
     this.isWide = false,
   });
@@ -312,6 +320,134 @@ class TaskEffortAndPrioritySection extends StatelessWidget {
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: EdgeInsets.zero,
               ),
+              if (onOverbookPolicyChanged != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  context.l10n.overbookPolicyLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  key: const Key('overbook_policy_chips'),
+                  spacing: 6.0,
+                  runSpacing: 6.0,
+                  children: [
+                    StandardChoiceChip(
+                      key: const Key('overbook_policy_auto'),
+                      label: context.l10n.overbookPolicyAuto,
+                      selected: overbookPolicy == null,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onOverbookPolicyChanged?.call(null);
+                              }
+                            },
+                    ),
+                    StandardChoiceChip(
+                      key: const Key('overbook_policy_mustDo'),
+                      label: context.l10n.overbookPolicyMustDo,
+                      selected: overbookPolicy == OverbookPolicy.mustDo,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onOverbookPolicyChanged?.call(
+                                  OverbookPolicy.mustDo,
+                                );
+                              }
+                            },
+                    ),
+                    StandardChoiceChip(
+                      key: const Key('overbook_policy_punt'),
+                      label: context.l10n.overbookPolicyPunt,
+                      selected: overbookPolicy == OverbookPolicy.punt,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onOverbookPolicyChanged?.call(
+                                  OverbookPolicy.punt,
+                                );
+                              }
+                            },
+                    ),
+                    StandardChoiceChip(
+                      key: const Key('overbook_policy_skip'),
+                      label: context.l10n.overbookPolicySkip,
+                      selected: overbookPolicy == OverbookPolicy.skip,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onOverbookPolicyChanged?.call(
+                                  OverbookPolicy.skip,
+                                );
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ],
+              if (onTimeFlexibilityChanged != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  context.l10n.timeFlexibilityLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  key: const Key('time_flexibility_chips'),
+                  spacing: 6.0,
+                  runSpacing: 6.0,
+                  children: [
+                    StandardChoiceChip(
+                      key: const Key('time_flexibility_auto'),
+                      label: context.l10n.timeFlexibilityAuto,
+                      selected: timeFlexibility == null,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onTimeFlexibilityChanged?.call(null);
+                              }
+                            },
+                    ),
+                    StandardChoiceChip(
+                      key: const Key('time_flexibility_windowed'),
+                      label: context.l10n.timeFlexibilityWindowed,
+                      selected: timeFlexibility == TimeFlexibility.windowed,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onTimeFlexibilityChanged?.call(
+                                  TimeFlexibility.windowed,
+                                );
+                              }
+                            },
+                    ),
+                    StandardChoiceChip(
+                      key: const Key('time_flexibility_pinned'),
+                      label: context.l10n.timeFlexibilityPinned,
+                      selected: timeFlexibility == TimeFlexibility.pinned,
+                      onSelected: readOnly
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                onTimeFlexibilityChanged?.call(
+                                  TimeFlexibility.pinned,
+                                );
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

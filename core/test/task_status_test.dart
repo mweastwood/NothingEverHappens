@@ -86,7 +86,7 @@ void main() {
 
   group('InstanceStatusReason Tests', () {
     test('has expected enum values and wire values', () {
-      expect(InstanceStatusReason.values, hasLength(8));
+      expect(InstanceStatusReason.values, hasLength(10));
       expect(
         InstanceStatusReason.userCompleted.value,
         equals('user_completed'),
@@ -96,6 +96,7 @@ void main() {
         equals('user_dismissed'),
       );
       expect(InstanceStatusReason.userModified.value, equals('user_modified'));
+      expect(InstanceStatusReason.userPunted.value, equals('user_punted'));
       expect(
         InstanceStatusReason.schedulerAutoDismiss.value,
         equals('scheduler_auto_dismiss'),
@@ -116,6 +117,10 @@ void main() {
         InstanceStatusReason.schedulerGenerated.value,
         equals('scheduler_generated'),
       );
+      expect(
+        InstanceStatusReason.schedulerPunted.value,
+        equals('scheduler_punted'),
+      );
     });
 
     test('correctly classifies user vs scheduler actions and revivability', () {
@@ -123,7 +128,8 @@ void main() {
         final expectedUserAction =
             reason == InstanceStatusReason.userCompleted ||
                 reason == InstanceStatusReason.userDismissed ||
-                reason == InstanceStatusReason.userModified;
+                reason == InstanceStatusReason.userModified ||
+                reason == InstanceStatusReason.userPunted;
         expect(reason.isUserAction, equals(expectedUserAction));
         expect(reason.isSchedulerAction, equals(!expectedUserAction));
         expect(
