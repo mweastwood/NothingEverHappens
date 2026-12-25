@@ -25,6 +25,7 @@ export 'src/models/user_settings.dart';
 export 'src/models/first_day_of_week.dart';
 export 'src/models/task_label.dart';
 export 'src/models/app_logger.dart';
+export 'src/models/partner_help_request.dart';
 
 // Logic
 export 'src/logic/scheduler_engine.dart';
@@ -34,4 +35,5 @@ export 'src/logic/scheduler_occurrence_projector.dart';
 export 'src/logic/scheduler_instance_deduplicator.dart';
 export 'src/logic/scheduler_instance_factory.dart';
 export 'src/logic/day_plan_solver.dart';
+export 'src/logic/partner_availability_calculator.dart';
 export 'src/logic/core_clock.dart';

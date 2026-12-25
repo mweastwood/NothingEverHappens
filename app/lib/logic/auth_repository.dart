@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:nothing_ever_happens/main.dart';
 import 'app_logger.dart';
+import 'fcm_push_service.dart';
 import 'hive_local_data_source.dart';
 import 'notification_service.dart';
 
@@ -12,6 +13,11 @@ final authRepositoryProvider = Provider<AuthRepository>(
     logger: ref.watch(appLoggerProvider),
     localDataSource: ref.watch(hiveLocalDataSourceProvider),
     notificationService: ref.watch(notificationServiceProvider),
+    onBeforeSignOut: () async {
+      try {
+        await ref.read(fcmPushServiceProvider).removeDeviceToken();
+      } catch (_) {}
+    },
   ),
 );
 
@@ -25,6 +31,7 @@ class AuthRepository {
   final AppLogger? _logger;
   final HiveLocalDataSource? _localDataSource;
   final NotificationService? _notificationService;
+  final Future<void> Function()? _onBeforeSignOut;
 
   AuthRepository({
     FirebaseAuth? firebaseAuth,
@@ -32,11 +39,13 @@ class AuthRepository {
     AppLogger? logger,
     HiveLocalDataSource? localDataSource,
     NotificationService? notificationService,
+    Future<void> Function()? onBeforeSignOut,
   }) : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
        _logger = logger,
        _localDataSource = localDataSource,
-       _notificationService = notificationService;
+       _notificationService = notificationService,
+       _onBeforeSignOut = onBeforeSignOut;
 
   bool _googleSignInInitialized = false;
 
@@ -132,6 +141,9 @@ class AuthRepository {
 
   Future<void> signOut() async {
     _logger?.info('auth', 'User signing out');
+    try {
+      await _onBeforeSignOut?.call();
+    } catch (_) {}
     await _localDataSource?.resetAllData();
     await _notificationService?.cancelAllNotifications();
     await _firebaseAuth.signOut();

@@ -86,15 +86,16 @@ class RemoteSnapshotReconciler {
   }) async {
     if (toDelete.isNotEmpty) {
       await deleteBatch(toDelete);
-      if (clearDeletedDirtyIds) {
-        await _localDataSource.clearDirtyBatch(toDelete);
-      }
     }
     if (toSave.isNotEmpty) {
       await saveBatch(toSave);
     }
-    if (dirtyIdsToClear.isNotEmpty) {
-      await _localDataSource.clearDirtyBatch(dirtyIdsToClear.toList());
+    final allDirtyToClear = <String>{
+      if (clearDeletedDirtyIds) ...toDelete,
+      ...dirtyIdsToClear,
+    };
+    if (allDirtyToClear.isNotEmpty) {
+      await _localDataSource.clearDirtyBatch(allDirtyToClear.toList());
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:functions/src/handlers/account_deletion.dart';
 import 'package:functions/src/handlers/auth_helpers.dart';
 import 'package:functions/src/handlers/cleanup_history.dart';
 import 'package:functions/src/handlers/family_scheduler.dart';
+import 'package:functions/src/handlers/partner_help.dart';
 import 'package:functions/src/handlers/status.dart';
 import 'package:functions/src/handlers/task_events.dart';
 import 'package:functions/src/interop/firebase_admin.dart';
@@ -105,6 +106,24 @@ void main() {
     },
   );
   exportFunction('processFamilySchedule', processFamilyScheduleFn);
+
+  // 6b. requestPartnerHelp HTTP endpoint
+  final requestPartnerHelpFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleRequestPartnerHelp(req, res);
+    },
+  );
+  exportFunction('requestPartnerHelp', requestPartnerHelpFn);
+
+  // 6c. respondPartnerHelp HTTP endpoint
+  final respondPartnerHelpFn = onRequest(
+    {'cors': true, 'memory': '256MiB', 'timeoutSeconds': 60},
+    (req, res) async {
+      await handleRespondPartnerHelp(req, res);
+    },
+  );
+  exportFunction('respondPartnerHelp', respondPartnerHelpFn);
 
   // 7. export processHistoryCleanup for testing & direct invocation parity
   exportFunction(
@@ -234,6 +253,82 @@ void main() {
     js.allowInterop(([dynamic jsDb]) {
       final db = getFirebaseAdminDb(jsDb);
       return db.rawDb;
+    }),
+  );
+
+  // 12. export sendMulticastDirect for testing JsMessagingService marshaling & stale-token pruning
+  exportFunction(
+    'sendMulticastDirect',
+    js.allowInterop(([
+      dynamic jsMessaging,
+      dynamic tokensArg,
+      String? title,
+      String? body,
+      dynamic dataArg,
+      String? androidChannelId,
+      String? apnsCategory,
+    ]) {
+      return futureToJsPromise(
+        (() async {
+          final messaging = getFirebaseAdminMessaging(jsMessaging);
+          final tokensJson = js.context['JSON'].callMethod('stringify', [
+            tokensArg,
+          ]) as String?;
+          final tokens = tokensJson != null
+              ? (jsonDecode(tokensJson) as List)
+                  .map((e) => e.toString())
+                  .toList()
+              : <String>[];
+          final dataMap = <String, String>{};
+          if (dataArg != null) {
+            final dataJson = js.context['JSON'].callMethod('stringify', [
+              dataArg,
+            ]) as String?;
+            if (dataJson != null) {
+              final decoded = jsonDecode(dataJson);
+              if (decoded is Map) {
+                for (final entry in decoded.entries) {
+                  dataMap[entry.key.toString()] = entry.value.toString();
+                }
+              }
+            }
+          }
+          final res = await messaging.sendEachForMulticast(
+            tokens: tokens,
+            title: title ?? '',
+            body: body ?? '',
+            data: dataMap,
+            androidChannelId: androidChannelId,
+            apnsCategory: apnsCategory,
+          );
+          return {
+            'successCount': res.successCount,
+            'failureCount': res.failureCount,
+            'invalidTokens': res.invalidTokens,
+          };
+        })(),
+      );
+    }),
+  );
+
+  // 13. export runTransactionDirect for testing JsFirestoreDatabase.runTransaction parity
+  exportFunction(
+    'runTransactionDirect',
+    js.allowInterop(([dynamic jsDb, String? docId]) {
+      return futureToJsPromise(
+        (() async {
+          final db = getFirebaseAdminDb(jsDb);
+          final ref = db.collection('tx_test').doc(docId ?? 'doc-1');
+          final updatedCount = await db.runTransaction<int>((tx) async {
+            final snap = await tx.get(ref);
+            final current = (snap.data()?['count'] as num?)?.toInt() ?? 0;
+            final next = current + 1;
+            tx.set(ref, {'count': next});
+            return next;
+          });
+          return {'count': updatedCount};
+        })(),
+      );
     }),
   );
 }

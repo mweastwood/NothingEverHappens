@@ -28,6 +28,7 @@ enum InstanceStatusReason {
   userDismissed('user_dismissed'),
   userModified('user_modified'),
   userPunted('user_punted'),
+  partnerHandoff('partner_handoff'),
   schedulerAutoDismiss('scheduler_auto_dismiss'),
   schedulerPreferNewer('scheduler_prefer_newer'),
   schedulerPreferOlder('scheduler_prefer_older'),
@@ -43,7 +44,8 @@ enum InstanceStatusReason {
       this == userCompleted ||
       this == userDismissed ||
       this == userModified ||
-      this == userPunted;
+      this == userPunted ||
+      this == partnerHandoff;
 
   bool get isSchedulerAction => !isUserAction;
 

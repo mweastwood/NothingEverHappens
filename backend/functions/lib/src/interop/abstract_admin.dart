@@ -32,13 +32,52 @@ abstract class AuthService {
   Future<void> deleteUser(String uid);
 }
 
+/// Summary of an FCM multicast send operation, including any stale/unregistered
+/// registration tokens that should be pruned from `users/{uid}/devices`.
+class FcmMulticastResult {
+  final int successCount;
+  final int failureCount;
+  final List<String> invalidTokens;
+
+  const FcmMulticastResult({
+    this.successCount = 0,
+    this.failureCount = 0,
+    this.invalidTokens = const [],
+  });
+}
+
+/// Abstract Firebase Cloud Messaging (FCM) service wrapping
+/// `firebase-admin/messaging`.
+abstract class MessagingService {
+  Future<FcmMulticastResult> sendEachForMulticast({
+    required List<String> tokens,
+    required String title,
+    required String body,
+    Map<String, String> data = const {},
+    String? androidChannelId,
+    String? apnsCategory,
+  });
+}
+
 /// Abstract Firestore Database.
 abstract class FirestoreDatabase {
   CollectionReference collection(String path);
   Query collectionGroup(String collectionId);
   WriteBatch batch();
+  Future<T> runTransaction<T>(
+    Future<T> Function(FirestoreTransaction transaction) updateFunction,
+  );
   Future<void> recursiveDelete(DocumentReference ref);
   dynamic get rawDb => null;
+}
+
+/// Abstract Firestore Transaction supporting atomic read-check-write operations.
+abstract class FirestoreTransaction {
+  Future<DocumentSnapshot> get(DocumentReference ref);
+  Future<QuerySnapshot> getQuery(Query query);
+  void set(DocumentReference ref, Map<String, dynamic> data);
+  void update(DocumentReference ref, Map<String, dynamic> data);
+  void delete(DocumentReference ref);
 }
 
 /// Abstract Firestore Collection Reference.

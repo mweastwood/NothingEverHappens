@@ -4090,6 +4090,202 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Snoozed reminder for your task'**
   String get notificationSnoozedBody;
+
+  /// No description provided for @notificationActionHelpAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept'**
+  String get notificationActionHelpAccept;
+
+  /// No description provided for @notificationActionHelpDecline.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t today'**
+  String get notificationActionHelpDecline;
+
+  /// No description provided for @askPartnerButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask Partner'**
+  String get askPartnerButton;
+
+  /// No description provided for @askPartnerForHelpTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask Partner for Help'**
+  String get askPartnerForHelpTitle;
+
+  /// No description provided for @askPartnerForHelpSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a quick handoff request — nothing moves until they accept.'**
+  String get askPartnerForHelpSubtitle;
+
+  /// No description provided for @askPartnerSelectMemberLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Who can help?'**
+  String get askPartnerSelectMemberLabel;
+
+  /// No description provided for @askPartnerReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you need a hand?'**
+  String get askPartnerReasonLabel;
+
+  /// No description provided for @askPartnerReasonRunningBehind.
+  ///
+  /// In en, this message translates to:
+  /// **'Running behind'**
+  String get askPartnerReasonRunningBehind;
+
+  /// No description provided for @askPartnerReasonOverbooked.
+  ///
+  /// In en, this message translates to:
+  /// **'Overbooked'**
+  String get askPartnerReasonOverbooked;
+
+  /// No description provided for @askPartnerReasonLowEnergy.
+  ///
+  /// In en, this message translates to:
+  /// **'Low energy'**
+  String get askPartnerReasonLowEnergy;
+
+  /// No description provided for @askPartnerReasonCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get askPartnerReasonCustom;
+
+  /// No description provided for @askPartnerNoteLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional note'**
+  String get askPartnerNoteLabel;
+
+  /// No description provided for @askPartnerNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Stuck in traffic ~30 min'**
+  String get askPartnerNoteHint;
+
+  /// No description provided for @askPartnerSendButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Send Help Request'**
+  String get askPartnerSendButton;
+
+  /// No description provided for @askPartnerSentSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Help request sent to {partnerName}'**
+  String askPartnerSentSnackbar(String partnerName);
+
+  /// No description provided for @askPartnerAlreadyPendingSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'A help request to {partnerName} is already pending'**
+  String askPartnerAlreadyPendingSnackbar(String partnerName);
+
+  /// No description provided for @askPartnerNoMembersAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite a family member first to ask for help with tasks.'**
+  String get askPartnerNoMembersAvailable;
+
+  /// No description provided for @partnerAvailabilityFreeNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Free now · ~{duration} open today'**
+  String partnerAvailabilityFreeNow(String duration);
+
+  /// No description provided for @partnerAvailabilityFreeAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'~{duration} free after {time}'**
+  String partnerAvailabilityFreeAfter(String duration, String time);
+
+  /// No description provided for @partnerAvailabilityInBlockFreeAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'In {blockLabel} · ~{duration} free after {time}'**
+  String partnerAvailabilityInBlockFreeAfter(
+    String blockLabel,
+    String duration,
+    String time,
+  );
+
+  /// No description provided for @partnerAvailabilityBusyToday.
+  ///
+  /// In en, this message translates to:
+  /// **'No open time left today'**
+  String get partnerAvailabilityBusyToday;
+
+  /// No description provided for @partnerAvailabilityCapacityHint.
+  ///
+  /// In en, this message translates to:
+  /// **'~{duration} capacity today'**
+  String partnerAvailabilityCapacityHint(String duration);
+
+  /// No description provided for @incomingHelpBannerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{requesterName} asked for help'**
+  String incomingHelpBannerTitle(String requesterName);
+
+  /// No description provided for @incomingHelpAcceptButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept'**
+  String get incomingHelpAcceptButton;
+
+  /// No description provided for @incomingHelpDeclineButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t today'**
+  String get incomingHelpDeclineButton;
+
+  /// No description provided for @incomingHelpAcceptedSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Accepted \"{taskTitle}\"'**
+  String incomingHelpAcceptedSnackbar(String taskTitle);
+
+  /// No description provided for @incomingHelpDeclinedSnackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Declined \"{taskTitle}\"'**
+  String incomingHelpDeclinedSnackbar(String taskTitle);
+
+  /// No description provided for @partnerAvailabilityOpenOnDay.
+  ///
+  /// In en, this message translates to:
+  /// **'~{duration} open'**
+  String partnerAvailabilityOpenOnDay(String duration);
+
+  /// No description provided for @partnerAvailabilityNoOpenTimeOnDay.
+  ///
+  /// In en, this message translates to:
+  /// **'No open time available'**
+  String get partnerAvailabilityNoOpenTimeOnDay;
+
+  /// No description provided for @partnerAvailabilityCapacityOnDay.
+  ///
+  /// In en, this message translates to:
+  /// **'~{duration} capacity'**
+  String partnerAvailabilityCapacityOnDay(String duration);
+
+  /// No description provided for @partnerHelpActionFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t send response'**
+  String get partnerHelpActionFailedTitle;
+
+  /// No description provided for @partnerHelpActionFailedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the app to respond to this help request.'**
+  String get partnerHelpActionFailedBody;
 }
 
 class _AppLocalizationsDelegate

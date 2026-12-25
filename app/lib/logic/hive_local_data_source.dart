@@ -1149,6 +1149,17 @@ class HiveLocalDataSource {
     await _putMetaEntry('app_environment', {'env': env});
   }
 
+  String? getFcmDeviceId() {
+    final data = _getMetaEntry('fcm_device_id');
+    if (data == null) return null;
+    final raw = data['id'];
+    return (raw is String && raw.isNotEmpty) ? raw : null;
+  }
+
+  Future<void> setFcmDeviceId(String deviceId) async {
+    await _putMetaEntry('fcm_device_id', {'id': deviceId});
+  }
+
   bool? getIsActivePremium() {
     final data = _getMetaEntry('is_active_premium');
     if (data == null) return null;

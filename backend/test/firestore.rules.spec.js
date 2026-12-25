@@ -711,4 +711,103 @@ describe('Firestore Security Rules', () => {
       await assertFails(bobDb.collection('families').doc('fam-1').collection('tasks').doc('task-empty-sched').delete());
     });
   });
+
+  describe('User Devices (FCM Tokens) & Family Help Requests', () => {
+    it('allows users to read/write only their own device tokens and denies family/other users', async () => {
+      await seedData(async (context) => {
+        const db = context.firestore();
+        await db.collection('users').doc('alice').set({ familyId: 'fam-1' });
+        await db.collection('users').doc('bob').set({ familyId: 'fam-1' });
+        await db.collection('users').doc('alice').collection('devices').doc('dev-1').set({
+          fcmToken: 'tok-alice',
+          platform: 'android'
+        });
+      });
+
+      const aliceDb = testEnv.authenticatedContext('alice').firestore();
+      const bobDb = testEnv.authenticatedContext('bob').firestore();
+
+      await assertSucceeds(aliceDb.collection('users').doc('alice').collection('devices').doc('dev-1').get());
+      await assertSucceeds(aliceDb.collection('users').doc('alice').collection('devices').doc('dev-2').set({
+        fcmToken: 'tok-alice-2',
+        platform: 'ios'
+      }));
+
+      // Same-family member Bob cannot read or write Alice's device tokens
+      await assertFails(bobDb.collection('users').doc('alice').collection('devices').doc('dev-1').get());
+      await assertFails(bobDb.collection('users').doc('alice').collection('devices').doc('dev-1').set({
+        fcmToken: 'spoofed'
+      }));
+    });
+
+    it('allows family members to read helpRequests and requester to cancel pending, while denying direct create/accept/delete', async () => {
+      await seedData(async (context) => {
+        const db = context.firestore();
+        await db.collection('families').doc('fam-1').set({
+          name: 'The Simpsons',
+          members: {
+            'alice': { role: 'parent', displayName: 'Alice' },
+            'bob': { role: 'parent', displayName: 'Bob' }
+          }
+        });
+        await db.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').set({
+          instanceId: 'I-1',
+          scheduleId: 'S-1',
+          taskTitle: 'Prep Dinner',
+          requestedByUserId: 'alice',
+          targetUserId: 'bob',
+          status: 'pending'
+        });
+      });
+
+      const aliceDb = testEnv.authenticatedContext('alice').firestore();
+      const bobDb = testEnv.authenticatedContext('bob').firestore();
+      const outsiderDb = testEnv.authenticatedContext('charlie').firestore();
+
+      // Family members can read; outsider cannot
+      await assertSucceeds(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').get());
+      await assertSucceeds(bobDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').get());
+      await assertFails(outsiderDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').get());
+
+      // Direct client create is denied (must use Cloud Function)
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-2').set({
+        requestedByUserId: 'alice',
+        targetUserId: 'bob',
+        status: 'pending'
+      }));
+
+      // Target cannot directly set status to accepted on client (must use respondPartnerHelp Cloud Function)
+      await assertFails(bobDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'accepted'
+      }));
+
+      // Requester cannot directly set status to accepted or tamper with targetUserId/taskTitle while cancelling
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'accepted'
+      }));
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'cancelled',
+        taskTitle: 'Tampered Title'
+      }));
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'cancelled',
+        targetUserId: 'charlie'
+      }));
+
+      // Requester can cancel their own pending request
+      await assertSucceeds(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'cancelled',
+        respondedAt: '2026-12-28T17:00:00.000Z'
+      }));
+
+      // Cannot re-update an already resolved (cancelled) request
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').update({
+        status: 'cancelled',
+        respondedAt: '2026-12-28T17:05:00.000Z'
+      }));
+
+      // Delete is denied
+      await assertFails(aliceDb.collection('families').doc('fam-1').collection('helpRequests').doc('hr-1').delete());
+    });
+  });
 });

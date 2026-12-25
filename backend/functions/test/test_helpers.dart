@@ -27,6 +27,87 @@ class MockAuthService implements AuthService {
   }
 }
 
+class RecordedMulticastPush {
+  final List<String> tokens;
+  final String title;
+  final String body;
+  final Map<String, String> data;
+  final String? androidChannelId;
+  final String? apnsCategory;
+
+  const RecordedMulticastPush({
+    required this.tokens,
+    required this.title,
+    required this.body,
+    required this.data,
+    this.androidChannelId,
+    this.apnsCategory,
+  });
+}
+
+class MockMessagingService implements MessagingService {
+  final List<RecordedMulticastPush> sentPushes = [];
+  FcmMulticastResult Function(List<String> tokens)? onSend;
+
+  @override
+  Future<FcmMulticastResult> sendEachForMulticast({
+    required List<String> tokens,
+    required String title,
+    required String body,
+    Map<String, String> data = const {},
+    String? androidChannelId,
+    String? apnsCategory,
+  }) async {
+    sentPushes.add(
+      RecordedMulticastPush(
+        tokens: List<String>.from(tokens),
+        title: title,
+        body: body,
+        data: Map<String, String>.from(data),
+        androidChannelId: androidChannelId,
+        apnsCategory: apnsCategory,
+      ),
+    );
+    if (onSend != null) {
+      return onSend!(tokens);
+    }
+    return FcmMulticastResult(successCount: tokens.length);
+  }
+}
+
+class MockFirestoreTransaction implements FirestoreTransaction {
+  final List<Future<void> Function()> _pendingWrites = [];
+
+  @override
+  Future<DocumentSnapshot> get(DocumentReference ref) => ref.get();
+
+  @override
+  Future<QuerySnapshot> getQuery(Query query) => query.get();
+
+  @override
+  void set(DocumentReference ref, Map<String, dynamic> data) {
+    final copy = Map<String, dynamic>.from(data);
+    _pendingWrites.add(() => ref.set(copy));
+  }
+
+  @override
+  void update(DocumentReference ref, Map<String, dynamic> data) {
+    final copy = Map<String, dynamic>.from(data);
+    _pendingWrites.add(() => ref.update(copy));
+  }
+
+  @override
+  void delete(DocumentReference ref) {
+    _pendingWrites.add(() => ref.delete());
+  }
+
+  Future<void> _commit() async {
+    for (final write in _pendingWrites) {
+      await write();
+    }
+  }
+}
+
 class MockFirestoreDatabase implements FirestoreDatabase {
   @override
   dynamic get rawDb => null;
@@ -35,6 +116,7 @@ class MockFirestoreDatabase implements FirestoreDatabase {
   final List<DocumentReference> recursiveDeletedRefs = [];
   MockQuery Function(String collectionId)? onCollectionGroup;
   WriteBatch Function()? onBatch;
+  Future<void> _txTail = Future<void>.value();
 
   @override
   MockCollectionReference collection(String path) {
@@ -69,6 +151,27 @@ class MockFirestoreDatabase implements FirestoreDatabase {
       },
     );
     return currentBatch;
+  }
+
+  @override
+  Future<T> runTransaction<T>(
+    Future<T> Function(FirestoreTransaction transaction) updateFunction,
+  ) {
+    final prev = _txTail;
+    final done = Completer<void>();
+    _txTail = done.future;
+
+    return () async {
+      await prev;
+      try {
+        final tx = MockFirestoreTransaction();
+        final result = await updateFunction(tx);
+        await tx._commit();
+        return result;
+      } finally {
+        done.complete();
+      }
+    }();
   }
 
   @override

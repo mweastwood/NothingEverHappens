@@ -86,7 +86,7 @@ void main() {
 
   group('InstanceStatusReason Tests', () {
     test('has expected enum values and wire values', () {
-      expect(InstanceStatusReason.values, hasLength(10));
+      expect(InstanceStatusReason.values, hasLength(11));
       expect(
         InstanceStatusReason.userCompleted.value,
         equals('user_completed'),
@@ -97,6 +97,10 @@ void main() {
       );
       expect(InstanceStatusReason.userModified.value, equals('user_modified'));
       expect(InstanceStatusReason.userPunted.value, equals('user_punted'));
+      expect(
+        InstanceStatusReason.partnerHandoff.value,
+        equals('partner_handoff'),
+      );
       expect(
         InstanceStatusReason.schedulerAutoDismiss.value,
         equals('scheduler_auto_dismiss'),
@@ -129,7 +133,8 @@ void main() {
             reason == InstanceStatusReason.userCompleted ||
                 reason == InstanceStatusReason.userDismissed ||
                 reason == InstanceStatusReason.userModified ||
-                reason == InstanceStatusReason.userPunted;
+                reason == InstanceStatusReason.userPunted ||
+                reason == InstanceStatusReason.partnerHandoff;
         expect(reason.isUserAction, equals(expectedUserAction));
         expect(reason.isSchedulerAction, equals(!expectedUserAction));
         expect(
